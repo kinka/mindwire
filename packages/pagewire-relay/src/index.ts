@@ -54,5 +54,5 @@ export {
   type RegisterPageWireToolsOptions,
 } from "./register-tools.js";
 
-export { createRelayApp, startRelay, type RelayOptions } from "./server.js";
+export { createRelayApp, startRelay, type RelayOptions, type RelayApp } from "./server.js";
 export { getCurrentSessionId, runInSessionContext } from "./session-context.js";

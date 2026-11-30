@@ -769,7 +769,7 @@ describe("PageWire Streamable HTTP mode routes", () => {
   test("/discovery is reachable and keeps discovery, bound, and paired tool sets distinct", async () => {
     const port = 40_000 + Math.floor(Math.random() * 10_000);
     const baseUrl = `http://127.0.0.1:${port}`;
-    const child = Bun.spawn(["bun", new URL("../../bin/pagewire-relay.ts", import.meta.url).pathname, "--port", String(port), "--host", "127.0.0.1"], {
+    const child = Bun.spawn(["bun", new URL("../cli.ts", import.meta.url).pathname, "--port", String(port), "--host", "127.0.0.1"], {
       env: { ...process.env, NODE_ENV: "test" },
       stdout: "ignore",
       stderr: "ignore",

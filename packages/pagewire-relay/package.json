@@ -10,14 +10,19 @@
     "directory": "packages/pagewire-relay"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "source": "./src/index.ts",
+      "bun": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
   },
   "bin": {
-    "pagewire-relay": "./bin/pagewire-relay.ts"
+    "pagewire-relay": "./dist/cli.js"
   },
   "files": [
+    "dist",
     "src",
-    "bin",
     "README.md",
     "LICENSE"
   ],
@@ -25,10 +30,26 @@
     "@kinka/mindwire": "workspace:*",
     "@kinka/pagewire": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.25.1",
+    "@types/express": "^5.0.0",
     "express": "^5.2.1",
     "zod": "^3.25.76"
   },
   "devDependencies": {
-    "@types/express": "^5.0.0"
-  }
+    "@types/node": "^26.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && chmod +x dist/cli.js",
+    "prepublishOnly": "bun run build"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "homepage": "https://github.com/kinka/mindwire/tree/main/packages/pagewire-relay#readme",
+  "keywords": [
+    "mcp",
+    "relay",
+    "agent",
+    "page-skills",
+    "pagewire"
+  ]
 }

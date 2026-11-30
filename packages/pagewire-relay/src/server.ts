@@ -5,7 +5,7 @@
 //   /wire/*                     浏览器协议（SSE 下行 + POST 上行）；GET / 在浏览器里是说明页，/pagewire.js 是浏览器 SDK
 // 页面注册、绑定和在途调用都在进程内存里：单实例部署，重启后页面会自动重连。
 import { randomUUID } from 'node:crypto';
-import express, { type Request, type Response } from 'express';
+import express, { type Express, type Request, type Response } from 'express';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
@@ -47,7 +47,14 @@ function createMcpServer(registry: PageWireRegistry, req: Request): McpServer {
   return server;
 }
 
-export function createRelayApp(options: RelayOptions = {}) {
+export type RelayApp = {
+  app: Express;
+  registry: PageWireRegistry;
+  sessions: Map<string, { transport: StreamableHTTPServerTransport; seen: number }>;
+  close: () => void;
+};
+
+export function createRelayApp(options: RelayOptions = {}): RelayApp {
   const registry = options.registry ?? new PageWireRegistry();
   const log = options.log ?? ((line: string) => console.error(line));
   const sessions = new Map<string, { transport: StreamableHTTPServerTransport; seen: number }>();

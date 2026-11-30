@@ -5,7 +5,7 @@ PageWire 浏览器 connector SDK：把浏览器中的页面能力接到标准 MC
 ## 安装与中继
 
 ```sh
-npm i @kinka/pagewire                 # 浏览器 connector（零依赖，依赖 @kinka/mindwire/core 的类型和执行器）
+npm i @kinka/pagewire                 # 浏览器 connector（只依赖 @kinka/mindwire/core）
 npx @kinka/pagewire-relay --port 8010 # MCP 中继服务（见 packages/pagewire-relay）
 ```
 

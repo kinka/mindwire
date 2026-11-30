@@ -1,7 +1,7 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 // pagewire-relay [--port 8010] [--host 127.0.0.1] [--cors-origin https://a.example.com ...]
 import { parseArgs } from 'node:util';
-import { startRelay } from '../src/server.ts';
+import { startRelay } from './server.ts';
 
 const { values } = parseArgs({
   options: {

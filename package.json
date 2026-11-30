@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "dev": "bun run examples/tickets/serve.ts",
-    "build": "bun run packages/mindwire/scripts/build.ts && bun run packages/pagewire/scripts/build.ts",
+    "build": "cd packages/mindwire && bun run build && cd ../pagewire && bun run build && cd ../pagewire-relay && bun run build",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },

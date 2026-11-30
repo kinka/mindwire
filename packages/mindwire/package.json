@@ -18,15 +18,47 @@
     "browser"
   ],
   "exports": {
-    ".": "./src/index.ts",
-    "./core": "./src/core/index.ts",
-    "./page": "./src/page/index.ts",
-    "./agent": "./src/agent/index.ts",
-    "./runtime": "./src/runtime/index.ts",
-    "./console": "./src/console/index.ts",
+    ".": {
+      "source": "./src/index.ts",
+      "bun": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./core": {
+      "source": "./src/core/index.ts",
+      "bun": "./src/core/index.ts",
+      "types": "./dist/core/index.d.ts",
+      "import": "./dist/core/index.js"
+    },
+    "./page": {
+      "source": "./src/page/index.ts",
+      "bun": "./src/page/index.ts",
+      "types": "./dist/page/index.d.ts",
+      "import": "./dist/page/index.js"
+    },
+    "./agent": {
+      "source": "./src/agent/index.ts",
+      "bun": "./src/agent/index.ts",
+      "types": "./dist/agent/index.d.ts",
+      "import": "./dist/agent/index.js"
+    },
+    "./runtime": {
+      "source": "./src/runtime/index.ts",
+      "bun": "./src/runtime/index.ts",
+      "types": "./dist/runtime/index.d.ts",
+      "import": "./dist/runtime/index.js"
+    },
+    "./console": {
+      "source": "./src/console/index.ts",
+      "bun": "./src/console/index.ts",
+      "types": "./dist/console/index.d.ts",
+      "import": "./dist/console/index.js"
+    },
     "./build": "./scripts/build.ts",
     "./console.html": "./console.html",
-    "./dist/*": "./dist/*"
+    "./page-sdk.js": "./dist/page-sdk.js",
+    "./dist/*": "./dist/*",
+    "./package.json": "./package.json"
   },
   "bin": {
     "mindwire-serve": "./bin/serve.ts"
@@ -34,6 +66,7 @@
   "files": [
     "src",
     "dist",
+    "!dist/console.js.map",
     "bin",
     "scripts",
     "console.html",
@@ -41,7 +74,8 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "bun run scripts/build.ts"
+    "build": "tsc -p tsconfig.build.json && bun run scripts/build.ts",
+    "prepublishOnly": "bun run build"
   },
   "peerDependencies": {
     "@earendil-works/pi-agent-core": "^0.84.1",
@@ -58,6 +92,15 @@
   "sideEffects": [
     "./src/page/global.ts",
     "./src/console/main.ts",
-    "./src/console/default-agent.ts"
-  ]
+    "./src/console/default-agent.ts",
+    "./dist/page/global.js",
+    "./dist/console/main.js",
+    "./dist/console/default-agent.js",
+    "./dist/page-sdk.js",
+    "./dist/console.js"
+  ],
+  "engines": {
+    "bun": ">=1.2"
+  },
+  "homepage": "https://github.com/kinka/mindwire#readme"
 }

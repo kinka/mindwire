@@ -55,7 +55,15 @@ bun run dev          # 智能体 http://localhost:5180/   page SDK http://localh
 bun test && bun run typecheck && bun run build
 ```
 
-> 现阶段包里发布的是 TypeScript 源码，需要用支持 TS 的打包器（Bun、Vite、esbuild 等）引用；不打包的页面直接用 `page-sdk.js`。
+安装：
+
+```sh
+npm i @kinka/mindwire                         # 页面 SDK + 智能体；用 runtime / console 时再装 peer：@earendil-works/pi-agent-core @earendil-works/pi-ai
+npm i @kinka/pagewire                         # 浏览器 connector（给远端智能体用）
+npx @kinka/pagewire-relay --port 8010         # MCP 中继（Node ≥ 20）
+```
+
+包里是编译好的 ESM + `.d.ts`。不打包的页面直接用 `@kinka/mindwire/page-sdk.js`（IIFE，`window.MindWire`）或 `@kinka/pagewire/browser`（UMD，`window.PageWire`）。`mindwire-serve` 和 `@kinka/mindwire/build` 需要 Bun。
 
 ## 业务页：`MindWire.init`
 
@@ -198,7 +206,6 @@ C 面板：业务页 ──iframe──▶ agent 页（侧栏）    MindWire.ini
 
 ## 路线
 
-- **发布产物**：npm 包改为发布编译后的 JS + `.d.ts`。
 - **WebMCP 适配**：页面用 `navigator.modelContext.registerTool` 注册的工具包成 Executor。
 - **领域目录**：技能多了以后改成「常用技能直接展开 + `<page>__catalog` 两跳」。
 
