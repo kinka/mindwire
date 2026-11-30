@@ -48,6 +48,12 @@
       "types": "./dist/runtime/index.d.ts",
       "import": "./dist/runtime/index.js"
     },
+    "./chat": {
+      "source": "./src/chat/index.ts",
+      "bun": "./src/chat/index.ts",
+      "types": "./dist/chat/index.d.ts",
+      "import": "./dist/chat/index.js"
+    },
     "./console": {
       "source": "./src/console/index.ts",
       "bun": "./src/console/index.ts",
