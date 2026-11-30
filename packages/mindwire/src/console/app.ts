@@ -175,7 +175,7 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
   $('open-settings').onclick = () => { fill(); dialog.showModal(); };
   dialog.querySelector('form')!.addEventListener('submit', (e) => {
     if ((e.submitter as HTMLButtonElement | null)?.value === 'cancel') return;
-    settings = { api: field('api').value as models.ApiKind, baseUrl: field('baseUrl').value.trim(), apiKey: field('apiKey').value.trim(), model: field('model').value.trim(), headers: field('headers').value, remember: field('remember').checked };
+    settings = { ...settings, api: field('api').value as models.ApiKind, baseUrl: field('baseUrl').value.trim(), apiKey: field('apiKey').value.trim(), model: field('model').value.trim(), headers: field('headers').value, remember: field('remember').checked };
     models.store(settings);
   });
 
