@@ -1,6 +1,7 @@
 // @kinka/mindwire/runtime：浏览器里的智能体运行时。依赖 @earendil-works/pi-agent-core / pi-ai（peer）。
 // AgentRuntime：每轮刷新工具和提示词、精简上下文、输出超限止损、补充消息、重试、整理上下文、逐条落盘、补齐被打断的调用。
 export { AgentRuntime, AUTO_RESUME_MS, type RuntimeOptions, type RuntimeEvent, type RunResult, type CompactResult, type Loaded } from '../agent/runtime.ts';
+export type { AgentProfile, ProfileContext } from '../agent/profiles.ts';
 export * as models from '../agent/model.ts';
 export * as store from '../agent/store.ts';
 export type { Settings, ApiKind, SettingsStoreOptions } from '../agent/model.ts';
