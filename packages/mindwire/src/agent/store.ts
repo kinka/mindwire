@@ -1,6 +1,7 @@
 // 会话存在本浏览器的 IndexedDB 里（按智能体 origin 天然隔离），不上传任何地方。
 // 面板模式下业务页跳转会把智能体 iframe 一起重载：每条消息落盘、当前会话 id 记在 sessionStorage，重载后接着用。
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
+import { userText as visibleText } from './context.ts';
 
 export type PageRef = { bizId: string; url: string; title: string };
 /** agent 是智能体 profile id；旧会话没有这个字段，算 default。 */
@@ -74,16 +75,39 @@ export async function list(agent?: string): Promise<SessionSummary[]> {
   return keep.filter((s) => !agent || agentOf(s) === agent).map(({ messages, ...rest }) => ({ ...rest, count: messages.length }));
 }
 
-export function newSession(agent = 'default'): Session {
+export function newSession(agent = 'default', id: string = crypto.randomUUID()): Session {
   const now = Date.now();
-  return { id: crypto.randomUUID(), agent, title: '新对话', createdAt: now, updatedAt: now, pages: [], messages: [] };
+  return { id, agent, title: '新对话', createdAt: now, updatedAt: now, pages: [], messages: [] };
 }
 
+/** 用户自己说的话（不含隐藏上下文）。 */
 export function userText(m: AgentMessage): string {
-  const c = (m as { content?: unknown }).content;
-  if (typeof c === 'string') return c;
-  return Array.isArray(c) ? c.filter((p: any) => p.type === 'text').map((p: any) => p.text).join('') : '';
+  return visibleText((m as { content?: unknown }).content);
 }
+
+/**
+ * 会话存哪由宿主决定：默认本浏览器 IndexedDB（indexedDbStore），也可以是宿主自己的服务端。
+ * save 返回实际存下的 id：服务端发现别的标签页也在写同一会话时可以另存一份（fork），运行时随之换 id。
+ * save 失败必须 reject（整理上下文要靠它确认原会话已保存）；合并、去重、排队由实现自己做。
+ */
+export interface SessionStore {
+  /** 新会话 id；服务端对 id 格式有要求时提供 */
+  newId?(): string;
+  /** 最近更新的在前；传 agent 只返回这个智能体的 */
+  list(agent?: string): Promise<SessionSummary[]>;
+  get(id: string): Promise<Session | undefined>;
+  save(session: Session): Promise<string>;
+  remove(id: string): Promise<void>;
+  /** 本标签页正在用的会话 */
+  currentId(): string | null;
+  setCurrentId(id: string | null): void;
+}
+
+export const indexedDbStore: SessionStore = {
+  list, get, currentId, setCurrentId,
+  remove: async (id) => { await remove(id); },
+  save: async (session) => { await save(session); return session.id; },
+};
 
 export const INTERRUPTED = 'INTERRUPTED：这次调用发出后智能体所在页面被刷新或跳转，没有收到结果。操作可能已经执行，也可能没有。写操作不要直接重试，先用只读查询核实当前状态。';
 

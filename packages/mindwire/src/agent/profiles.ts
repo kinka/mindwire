@@ -4,7 +4,8 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import type { PageConn, PageHub } from './hub.ts';
 
-export type ProfileContext = { hub: PageHub; pages: PageConn[] };
+/** hub 可能没有：宿主不接业务页时（如只用自带工具的应用）。 */
+export type ProfileContext = { hub?: PageHub; pages: PageConn[] };
 
 export type AgentProfile = {
   /** ?agent= 的值，也是会话的分区键 */
@@ -23,6 +24,14 @@ export type AgentProfile = {
   placeholder?: string;
   /** 空对话时显示的引导 */
   welcome?: string;
+  /** 页面技能规则 PAGE_RULES 拼进提示词：always（默认）、只在有页面在线时（online）、不拼（false） */
+  pageRules?: 'always' | 'online' | false;
+  /** 内置的「下一步」按钮工具 offer_next：默认开；字符串替换工具说明 */
+  offers?: boolean | string;
+  /** 整理上下文时给摘要器的领域说明（哪些状态是临时的、哪些 id 要保留等） */
+  summaryNotes?: string;
+  /** 整理版会话开头的提醒：续做前该怎么核实状态 */
+  summaryVerify?: string;
 };
 
 const registry = new Map<string, AgentProfile>();
@@ -47,5 +56,6 @@ export const PAGE_RULES = `关于页面技能：
 
 export function systemPromptOf(profile: AgentProfile, ctx: ProfileContext): string {
   const own = typeof profile.systemPrompt === 'function' ? profile.systemPrompt(ctx) : profile.systemPrompt;
-  return `${own}\n\n${PAGE_RULES}`;
+  const rules = profile.pageRules ?? 'always';
+  return rules === 'always' || (rules === 'online' && ctx.pages.length) ? `${own}\n\n${PAGE_RULES}` : own;
 }
