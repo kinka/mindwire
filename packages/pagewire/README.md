@@ -58,7 +58,16 @@ await wire.connect();
 
 SDK 自动实现 `list_tools` 和 `invoke`。技能规范和 MindWire 是同一套（`@kinka/mindwire/core`）：一个技能一个工具，action 做 enum；action 可以是裸 handler（只读），也可以写 `description`、`params`（或 `paramsSchema`）、`sideEffect`，说明会进工具描述。
 
-经中继调用时远端智能体不在用户眼前，没有审批通道：`sideEffect: 'write'` 的 action 会回 `outcome: not_submitted`，不执行。需要远端写操作的页面，用 Executor 模式自己决定审批方式。
+**写操作审批**（`approval` 选项）：远端智能体要执行写操作（`sideEffect: 'write'`，或 handler 里调 `ctx.confirm`）时，必须有人确认：
+
+| `approval` | 谁确认 | 说明 |
+|---|---|---|
+| `'page'`（默认） | 用户在本页上 | SDK 在页面上弹审批卡（shadow DOM，倒计时，后台标签页闪标题）；中继把这次调用的超时延长到审批时限，并给客户端发进度通知「等待用户在页面上确认」 |
+| `'agent'` | 用户在智能体客户端里 | 中继在发起这次调用的 MCP 请求上发 elicitation；客户端不支持 elicitation 就不执行 |
+| `'deny'` | — | 不允许远端写操作 |
+| `(spec, { tool, bizIds }) => outcome` | 自己决定 | 接业务已有的确认框、按规则放行等 |
+
+拒绝、超时（270 秒）、无法审批一律不执行，回 `outcome: not_submitted` 并写明不要换路重试。Executor 模式下同样通过 `context.confirm(spec)` 发审批。
 
 同一份 skills 也可以交给 `MindWire.init`，给同一浏览器里的智能体用（见仓库根目录 README）。
 

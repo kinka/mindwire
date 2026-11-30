@@ -6,6 +6,7 @@
  * A page with no connections and no pending remains resumable for reconnectTTL,
  * then is cleaned up and its token becomes invalid.
  */
+import { CONFIRM_TIMEOUT_MS, type ConfirmOutcome, type ConfirmSpec } from "@kinka/mindwire/core";
 import { randomInt, randomUUID } from "node:crypto";
 import {
   derivePageIdFromToken,
@@ -76,6 +77,24 @@ export type UnbindResult =
   | { status: "unbound"; binding: PageBinding }
   | { status: "unauthorized" | "not_found" | "conflict" };
 
+/**
+ * 写操作审批：页面执行 sideEffect: 'write' 的技能前，经 /wire/confirm 告诉中继。
+ * - via 'page'：审批卡在页面上，中继只延长这次调用的超时，并（可选）告诉智能体「等用户在页面上确认」
+ * - via 'agent'：中继请发起调用的 MCP 客户端向用户确认（elicitation），把结果回给页面
+ */
+export type ConfirmVia = "page" | "agent";
+export type WireConfirmHooks = {
+  /** 智能体侧审批；没有就是 unavailable（页面会 fail-closed） */
+  confirm?: (spec: ConfirmSpec) => Promise<ConfirmOutcome>;
+  /** 页面侧审批开始了 */
+  awaitingPage?: (spec: ConfirmSpec) => void;
+};
+export type ConfirmWithTokenResult =
+  | { status: "ok"; outcome?: ConfirmOutcome }
+  | { status: "unauthorized" | "not_found" | "forbidden" };
+/** 审批期间这次调用的超时：审批时限 + 审批后执行的余量 */
+export const WIRE_CONFIRM_HOLD_MS = CONFIRM_TIMEOUT_MS + 60_000;
+
 type PendingCall = {
   requestId: string;
   targetPageId: string;
@@ -84,6 +103,9 @@ type PendingCall = {
   createdAt: Date;
   resolve: (result: WireCallResult) => void;
   timeoutHandle: ReturnType<typeof setTimeout>;
+  /** 超时处理：审批时重新计时用 */
+  expire: () => void;
+  hooks?: WireConfirmHooks;
 };
 
 type PageRegistration = {
@@ -393,7 +415,7 @@ export class PageWireRegistry {
     this.markEmptyIfNeeded(page);
   }
 
-  waitForResult(pageId: string, toolName: string, input: unknown, timeoutMs?: number): Promise<WireCallResult> {
+  waitForResult(pageId: string, toolName: string, input: unknown, timeoutMs?: number, hooks?: WireConfirmHooks): Promise<WireCallResult> {
     const page = this.pages.get(pageId);
     if (!page || page.connections.size === 0) {
       return Promise.resolve({
@@ -416,16 +438,18 @@ export class PageWireRegistry {
     };
 
     return new Promise<WireCallResult>((resolve) => {
-      const timeoutHandle = setTimeout(() => {
+      const expire = () => {
         const pending = page.pending.get(requestId);
         if (!pending) return;
         page.pending.delete(requestId);
+        const waited = Date.now() - createdAt.getTime();
         console.warn(
-          `⏰ [pagewire ${shortPageId(pageId)}] ${toolName} timed out after ${effectiveTimeoutMs}ms (requestId=${requestId})`,
+          `⏰ [pagewire ${shortPageId(pageId)}] ${toolName} timed out after ${waited}ms (requestId=${requestId})`,
         );
-        pending.resolve({ ok: false, error: `browser did not respond within ${effectiveTimeoutMs}ms` });
+        pending.resolve({ ok: false, error: `browser did not respond within ${waited}ms; if this was a write, its outcome is unknown — read back before retrying` });
         this.markEmptyIfNeeded(page);
-      }, effectiveTimeoutMs);
+      };
+      const timeoutHandle = setTimeout(expire, effectiveTimeoutMs);
 
       page.pending.set(requestId, {
         requestId,
@@ -435,6 +459,8 @@ export class PageWireRegistry {
         createdAt,
         resolve,
         timeoutHandle,
+        expire,
+        ...(hooks ? { hooks } : {}),
       });
       this.touch(page);
       console.log(
@@ -442,6 +468,34 @@ export class PageWireRegistry {
       );
       this.broadcast(page, request);
     });
+  }
+
+  /**
+   * 页面要为一次在途调用做写操作审批。只认拥有这次调用的页面（pageToken）。
+   * 审批期间延长这次调用的超时；via 'agent' 时等智能体侧的审批结果。
+   */
+  async confirmWithToken(pageToken: string, requestId: string, spec: ConfirmSpec, via: ConfirmVia): Promise<ConfirmWithTokenResult> {
+    const page = this.resolvePageByToken(pageToken);
+    if (!page) return { status: "unauthorized" };
+    const pending = page.pending.get(requestId);
+    if (!pending) {
+      for (const other of this.pages.values()) if (other.pageId !== page.pageId && other.pending.has(requestId)) return { status: "forbidden" };
+      return { status: "not_found" };
+    }
+    clearTimeout(pending.timeoutHandle);
+    pending.timeoutHandle = setTimeout(pending.expire, WIRE_CONFIRM_HOLD_MS);
+    this.touch(page);
+    console.log(`🛂 [pagewire ${shortPageId(page.pageId)}] confirm via ${via}: ${spec.title} (requestId=${requestId})`);
+    if (via === "page") {
+      try { pending.hooks?.awaitingPage?.(spec); } catch { /* 通知失败不影响审批 */ }
+      return { status: "ok" };
+    }
+    if (!pending.hooks?.confirm) return { status: "ok", outcome: "unavailable" };
+    try {
+      return { status: "ok", outcome: await pending.hooks.confirm(spec) };
+    } catch {
+      return { status: "ok", outcome: "unavailable" };
+    }
   }
 
   /**

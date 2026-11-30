@@ -4,7 +4,7 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import express from "express";
 import type { Server } from "node:http";
-import { createPageWire, type PageWire } from "../index.js";
+import { createPageWire, type PageWire, type SkillDefinition } from "../index.js";
 import { PageWireRegistry as Registry, registerWireRoutes as registerRoutes } from "@kinka/pagewire-relay";
 
 const memoryStorage = new Map<string, string>();
@@ -92,18 +92,47 @@ describe("createPageWire pageId + pageToken", () => {
     expect(result).toEqual({ ok: true, data: { msg: "hi" } });
   });
 
+  const notesSkills = (onWrite: () => void): SkillDefinition[] => [{
+    id: "notes", name: "Notes", description: "notes",
+    actions: {
+      list: { description: "list notes", sideEffect: "none", handler: () => ({ ok: true, data: [] }) },
+      add: { description: "add a note", sideEffect: "write", params: { text: "required" }, handler: () => { onWrite(); return { ok: true, outcome: "committed" }; } },
+    },
+  }];
+
+  test("approval function: confirmed writes run, and the relay holds the call while waiting", async () => {
+    let wrote = false;
+    const asked: unknown[] = [];
+    const wire = track(createPageWire({
+      serverUrl: baseUrl,
+      skills: notesSkills(() => { wrote = true; }),
+      approval: async (spec, request) => { asked.push({ title: spec.title, tool: request.tool }); await new Promise((r) => setTimeout(r, 30)); return "confirmed" as const; },
+    }));
+    await wire.connect();
+    const added = await registry.waitForResult(wire.pageId()!, "invoke", { tool: "notes", args: { action: "add", params: { text: "x" } } }) as any;
+    expect(added).toEqual({ ok: true, data: { outcome: "committed" } });
+    expect(wrote).toBe(true);
+    expect(asked).toEqual([{ title: "Notes：add", tool: "notes" }]);
+  });
+
+  test("approval deny / agent without a channel / page without a DOM all fail closed", async () => {
+    for (const approval of ["deny", "agent", "page"] as const) {
+      let wrote = false;
+      const wire = track(createPageWire({ serverUrl: baseUrl, skills: notesSkills(() => { wrote = true; }), approval }));
+      await wire.connect();
+      const added = await registry.waitForResult(wire.pageId()!, "invoke", { tool: "notes", args: { action: "add", params: { text: "x" } } }) as any;
+      expect(added.data).toMatchObject({ ok: false, outcome: "not_submitted" });
+      expect(wrote).toBe(false);
+      wire.disconnect();
+    }
+  });
+
   test("skills mode shares MindWire's skill spec; writes fail closed without an approval channel", async () => {
     let wrote = false;
     const wire = track(createPageWire({
       serverUrl: baseUrl,
       bizId: "demo",
-      skills: [{
-        id: "notes", name: "Notes", description: "notes",
-        actions: {
-          list: { description: "list notes", sideEffect: "none", handler: () => ({ ok: true, data: [] }) },
-          add: { description: "add a note", sideEffect: "write", params: { text: "required" }, handler: () => { wrote = true; return { ok: true }; } },
-        },
-      }],
+      skills: notesSkills(() => { wrote = true; }),
     }));
     await wire.connect();
     const pageId = wire.pageId()!;

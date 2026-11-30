@@ -51,6 +51,7 @@
         "pagewire-relay": "./bin/pagewire-relay.ts",
       },
       "dependencies": {
+        "@kinka/mindwire": "workspace:*",
         "@kinka/pagewire": "workspace:*",
         "@modelcontextprotocol/sdk": "^1.25.1",
         "express": "^5.2.1",

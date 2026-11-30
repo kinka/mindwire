@@ -8,6 +8,7 @@
  */
 import { timingSafeEqual } from "node:crypto";
 import type { Express, Request, Response } from "express";
+import type { ConfirmSpec } from "@kinka/mindwire/core";
 import type { PageMetadata, PageWireRegistry, WireContentBlock, WireToolRequest } from "./page-registry.js";
 import { isValidPageToken } from "./page-tokens.js";
 
@@ -345,6 +346,29 @@ export function registerWireRoutes(app: Express, registry: PageWireRegistry): vo
     res.json({ accepted: true });
   });
 
+  // 写操作审批：页面执行写技能前调用。via=page 只延长这次调用的超时（审批卡在页面上）；
+  // via=agent 由中继请发起调用的 MCP 客户端确认（elicitation），返回 { outcome }。
+  app.post("/wire/confirm/:requestId", async (req: Request, res: Response) => {
+    const pageToken = extractPageToken(req);
+    if (!isValidPageToken(pageToken)) {
+      res.status(401).json({ error: 'missing or invalid pageToken: expect "Authorization: PageToken <pageToken>"' });
+      return;
+    }
+    const { requestId } = req.params as { requestId: string };
+    const body = req.body as { spec?: unknown; via?: unknown } | undefined;
+    const spec = parseConfirmSpec(body?.spec);
+    const via = body?.via === "agent" ? "agent" : body?.via === "page" ? "page" : null;
+    if (!spec || !via) {
+      res.status(400).json({ error: 'invalid body: expect { spec: { title, summary?, fields?, confirmText? }, via: "page" | "agent" }' });
+      return;
+    }
+    const result = await registry.confirmWithToken(pageToken, requestId, spec, via);
+    if (result.status === "unauthorized") { res.status(401).json({ error: "unknown or expired pageToken" }); return; }
+    if (result.status === "forbidden") { res.status(403).json({ error: "this page does not own the request" }); return; }
+    if (result.status === "not_found") { res.status(404).json({ error: "requestId not found (already resolved, timed out, or unknown)" }); return; }
+    res.json(result.status === "ok" && result.outcome ? { outcome: result.outcome } : { holding: true });
+  });
+
   app.get("/wire/pending", (req: Request, res: Response) => {
     const pageToken = extractPageToken(req);
     if (!isValidPageToken(pageToken)) {
@@ -360,4 +384,22 @@ export function registerWireRoutes(app: Express, registry: PageWireRegistry): vo
     }
     res.json({ pending });
   });
+}
+
+/** 页面发来的审批卡内容：只收字符串，长度有限，交给智能体侧展示前不信任它。 */
+function parseConfirmSpec(raw: unknown): ConfirmSpec | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const spec = raw as Record<string, unknown>;
+  const text = (value: unknown, max: number) => typeof value === "string" ? value.slice(0, max) : undefined;
+  const title = text(spec.title, 200);
+  if (!title) return null;
+  const fields = Array.isArray(spec.fields)
+    ? spec.fields.slice(0, 20).flatMap((field) => {
+        const f = field as Record<string, unknown> | null;
+        const label = text(f?.label, 100), value = text(f?.value, 1000);
+        return label !== undefined && value !== undefined ? [{ label, value }] : [];
+      })
+    : undefined;
+  const summary = text(spec.summary, 1000), confirmText = text(spec.confirmText, 40);
+  return { title, ...(summary ? { summary } : {}), ...(fields?.length ? { fields } : {}), ...(confirmText ? { confirmText } : {}) };
 }

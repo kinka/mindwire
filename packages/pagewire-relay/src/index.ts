@@ -12,6 +12,7 @@ export {
 export {
   PageWireRegistry,
   WIRE_DEFAULT_TIMEOUT_MS,
+  WIRE_CONFIRM_HOLD_MS,
   WIRE_MIN_TIMEOUT_MS,
   WIRE_MAX_TIMEOUT_MS,
   PAGE_RECONNECT_TTL_MS,
@@ -30,6 +31,9 @@ export {
   type PairingCodeResult,
   type ClaimResult,
   type PageWireRegistryOptions,
+  type ConfirmVia,
+  type WireConfirmHooks,
+  type ConfirmWithTokenResult,
 } from "./page-registry.js";
 export {
   registerWireRoutes,
@@ -44,6 +48,8 @@ export {
   PAGEWIRE_DISCOVERY_INSTRUCTIONS,
   PAGEWIRE_BOUND_INSTRUCTIONS,
   PAGEWIRE_PAIRED_INSTRUCTIONS,
+  PAGEWIRE_WRITE_NOTE,
+  elicitConfirm,
   type PageWireMcpMode,
   type RegisterPageWireToolsOptions,
 } from "./register-tools.js";

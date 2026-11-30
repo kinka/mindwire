@@ -119,7 +119,7 @@ pagewire-relay --port 8010            # MCP：/（配对码）、/discovery（�
 ```
 
 - 技能规范和 MindWire 相同：同一份 `skills` 可以同时交给 `MindWire.init` 和 `createPageWire`。
-- 经中继调用时远端智能体不在用户眼前，没有审批通道：`sideEffect: 'write'` 的 action 回 `outcome: not_submitted`，不执行。需要远端写操作的页面用 Executor 模式自己决定审批方式。
+- 写操作照样要用户确认，默认审批卡弹在用户的页面上（`approval: 'page'`），也可以交给智能体客户端问用户（`'agent'`，MCP elicitation）、自定义或禁止；拒绝、超时、无法审批都不执行。审批期间中继会延长这次调用的超时，并给客户端发进度通知。
 - 中继的页面注册、绑定、在途调用都在进程内存里，单实例部署；浏览器 SDK 由中继托管在 `/pagewire.js`，说明页在 `/`。
 - 详见 [`packages/pagewire`](packages/pagewire/README.md) 和 [`packages/pagewire-relay`](packages/pagewire-relay/README.md)。
 

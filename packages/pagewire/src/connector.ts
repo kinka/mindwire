@@ -4,7 +4,8 @@
  * 2) GET /wire/events with Authorization: PageToken <token>
  * 3) execute skills and POST /wire/results/:requestId with the same token
  */
-import { skillsExecutor } from "@kinka/mindwire/core";
+import { CONFIRM_TIMEOUT_MS, skillsExecutor, type ConfirmOutcome, type ConfirmSpec } from "@kinka/mindwire/core";
+import { showPageConfirm } from "./confirm-ui.js";
 import { clearPageToken, defaultPageTokenStorageKey, loadPageToken, savePageToken } from "./storage.js";
 import type {
   DomainDefinition,
@@ -80,16 +81,8 @@ function createSkillsExecutor(skills: SkillDefinition[], bizId: string, domains:
   };
 }
 
-/** 中继没有审批通道（远端智能体不在用户眼前）：写操作的审批一律 unavailable，不执行。 */
+/** 审批之外，一次中继调用在页面上最多跑多久（中继侧默认 60s 超时，审批期间会延长）。 */
 const RELAY_CALL_TIMEOUT_MS = 60_000;
-function relayContext(bizIds: string[]): PageWireExecutorContext {
-  return {
-    bizIds,
-    signal: AbortSignal.timeout(RELAY_CALL_TIMEOUT_MS),
-    deadline: Date.now() + RELAY_CALL_TIMEOUT_MS,
-    confirm: async () => "unavailable",
-  };
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -567,6 +560,45 @@ export function createPageWire(options: PageWireOptions): PageWire {
     return { removed: typeof payload.removed === "number" ? payload.removed : 0 };
   };
 
+  /**
+   * 一次中继调用的执行上下文。写操作的审批按 options.approval 走；不管哪种，拒绝 / 超时 / 无法审批都不执行。
+   * 进入审批前先告诉中继（/wire/confirm），中继把这次调用的超时延长到审批时限。
+   */
+  const contextFor = (requestId: string, tool: string, bizIds: string[]): PageWireExecutorContext => {
+    const signal = AbortSignal.timeout(CONFIRM_TIMEOUT_MS + RELAY_CALL_TIMEOUT_MS);
+    const notifyRelay = async (spec: ConfirmSpec, via: "page" | "agent"): Promise<ConfirmOutcome | null> => {
+      try {
+        const response = await fetch(`${serverUrl}/wire/confirm/${encodeURIComponent(requestId)}`, {
+          method: "POST",
+          headers: { ...pageAuthHeaders(), "Content-Type": "application/json" },
+          body: JSON.stringify({ spec, via }),
+          signal,
+        });
+        if (!response.ok) return via === "agent" ? "unavailable" : null;
+        const body = (await response.json()) as { outcome?: ConfirmOutcome };
+        return body.outcome ?? null;
+      } catch {
+        return via === "agent" ? "unavailable" : null;
+      }
+    };
+    const approval = options.approval ?? "page";
+    return {
+      bizIds,
+      signal,
+      deadline: Date.now() + CONFIRM_TIMEOUT_MS + RELAY_CALL_TIMEOUT_MS,
+      async confirm(spec) {
+        if (approval === "deny") return "unavailable";
+        if (approval === "agent") return (await notifyRelay(spec, "agent")) ?? "unavailable";
+        if (typeof approval === "function") {
+          void notifyRelay(spec, "page");
+          try { return await approval(spec, { tool, bizIds }); } catch { return "unavailable"; }
+        }
+        await notifyRelay(spec, "page");
+        return showPageConfirm(spec, { timeoutMs: CONFIRM_TIMEOUT_MS, signal, requester: "远端智能体" });
+      },
+    };
+  };
+
   const postResult = async (
     requestId: string,
     payload: { ok: boolean; data?: unknown; content?: PageWireContentBlock[]; error?: string },
@@ -595,7 +627,7 @@ export function createPageWire(options: PageWireOptions): PageWire {
         : [];
       if (request.toolName === "list_tools") {
         const domain = typeof input.domain === "string" && input.domain ? input.domain : undefined;
-        const result = normalizeListToolsResult(await executor.listTools({ ...(domain ? { domain } : {}) }, relayContext(bizIds)));
+        const result = normalizeListToolsResult(await executor.listTools({ ...(domain ? { domain } : {}) }, contextFor(request.requestId, "list_tools", bizIds)));
         await postResult(request.requestId, { ok: true, data: result });
         return;
       }
@@ -603,7 +635,7 @@ export function createPageWire(options: PageWireOptions): PageWire {
         const tool = typeof input.tool === "string" ? input.tool.trim() : "";
         if (!tool) throw new Error('invoke input missing non-empty "tool"');
         const args = isRecord(input.args) ? input.args : {};
-        const result = normalizeInvokeResult(await executor.invoke({ tool, args }, relayContext(bizIds)));
+        const result = normalizeInvokeResult(await executor.invoke({ tool, args }, contextFor(request.requestId, tool, bizIds)));
         await postResult(request.requestId, { ok: true, ...result });
         return;
       }

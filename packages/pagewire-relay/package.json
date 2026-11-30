@@ -4,15 +4,31 @@
   "description": "MCP relay for PageWire: remote agents call skills on browser pages through Streamable HTTP; pages connect over SSE + POST.",
   "type": "module",
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+https://github.com/kinka/mindwire.git", "directory": "packages/pagewire-relay" },
-  "exports": { ".": "./src/index.ts" },
-  "bin": { "pagewire-relay": "./bin/pagewire-relay.ts" },
-  "files": ["src", "bin", "README.md", "LICENSE"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kinka/mindwire.git",
+    "directory": "packages/pagewire-relay"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "pagewire-relay": "./bin/pagewire-relay.ts"
+  },
+  "files": [
+    "src",
+    "bin",
+    "README.md",
+    "LICENSE"
+  ],
   "dependencies": {
+    "@kinka/mindwire": "workspace:*",
     "@kinka/pagewire": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.25.1",
     "express": "^5.2.1",
     "zod": "^3.25.76"
   },
-  "devDependencies": { "@types/express": "^5.0.0" }
+  "devDependencies": {
+    "@types/express": "^5.0.0"
+  }
 }

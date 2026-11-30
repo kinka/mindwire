@@ -3,6 +3,7 @@
 // 协议形状和 MindWire 同源：工具描述、执行契约、技能规范都来自 @kinka/mindwire/core，
 // 同一个 Executor / SkillDefinition 两条传输（页面内 postMessage、经中继给远端智能体）都能挂。
 import type {
+  ConfirmOutcome, ConfirmSpec,
   ContentBlock, DomainDefinition as CoreDomainDefinition, Executor, ExecutorContext, InvokeResult, Json, JsonSchema,
   ListToolsResult, SkillDefinition as CoreSkillDefinition, ActionHandler, ActionResult, ToolDefinition,
 } from "@kinka/mindwire/core";
@@ -16,8 +17,8 @@ export type PageWireContentBlock = ContentBlock;
 export type PageWireListToolsRequest = { domain?: string };
 export type PageWireInvokeRequest = { tool: string; args: Record<string, unknown> };
 /**
- * 执行上下文和 MindWire 相同。经中继调用时没有审批通道：confirm 一律返回 unavailable，
- * 所以 sideEffect: 'write' 的技能默认不会执行（fail-closed）。
+ * 执行上下文和 MindWire 相同。经中继调用时 confirm 按 PageWireOptions.approval 走（默认在页面上弹审批卡），
+ * 拒绝 / 超时 / 无法审批都不执行。
  */
 export type PageWireExecutorContext = ExecutorContext;
 export type PageWireListToolsResult = ListToolsResult;
@@ -28,6 +29,20 @@ export type SkillActionHandler = ActionHandler;
 export type DomainDefinition = CoreDomainDefinition;
 /** 和 MindWire 同一套技能规范：action 可以是裸 handler（只读），也可以带 description / params / sideEffect。 */
 export type SkillDefinition = CoreSkillDefinition;
+
+/**
+ * 写操作（sideEffect: 'write' 或 handler 里调 ctx.confirm）由谁审批：
+ * - 'page'（默认）：在本页弹审批卡，用户确认才执行
+ * - 'agent'：请中继让发起调用的 MCP 客户端问用户（elicitation）；客户端不支持就不执行
+ * - 'deny'：不允许远端写操作
+ * - 函数：自己审批（接业务已有的确认框、按规则放行等）
+ * 拒绝、超时、无法审批一律不执行，回 outcome: not_submitted。
+ */
+export type PageWireApproval =
+  | "page"
+  | "agent"
+  | "deny"
+  | ((spec: ConfirmSpec, request: { tool: string; bizIds: string[] }) => ConfirmOutcome | Promise<ConfirmOutcome>);
 
 export type WireToolRequest = {
   requestId: string;
@@ -93,6 +108,8 @@ export type PageWireOptions = {
   domains?: DomainDefinition[];
   /** Structured host executor. Mutually exclusive with direct skills. */
   executor?: PageWireExecutor;
+  /** 写操作审批方式，默认 'page'。见 PageWireApproval。 */
+  approval?: PageWireApproval;
   /** Discovery metadata (untrusted). */
   bizId?: string;
   pageKind?: string;

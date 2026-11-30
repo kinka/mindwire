@@ -4,8 +4,10 @@ export {
   type MountPairingUIOptions,
   type PairingUIHandle,
 } from "./pairing-ui.js";
+export { showPageConfirm, type PageConfirmOptions } from "./confirm-ui.js";
 export type {
   DomainDefinition,
+  PageWireApproval,
   PageMetadata,
   PageWireBindingOptions,
   PageWireBindingResult,

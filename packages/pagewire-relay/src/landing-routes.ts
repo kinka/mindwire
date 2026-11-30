@@ -119,7 +119,7 @@ export function skillSpecPayload() {
     name: "Page Skill SkillDefinition",
     alignedWith: ["@kinka/pagewire", "@kinka/mindwire/core"],
     note:
-      "和 MindWire 同一套技能规范（@kinka/mindwire/core）：id/name/description/actions；action 可以是裸 handler，也可以带 description / params / sideEffect。经中继调用没有审批通道，sideEffect: write 的 action 不会执行。",
+      "和 MindWire 同一套技能规范（@kinka/mindwire/core）：id/name/description/actions；action 可以是裸 handler，也可以带 description / params / sideEffect。sideEffect: write 的 action 要用户确认：默认在页面上弹审批卡，也可以由 MCP 客户端经 elicitation 询问用户；拒绝或超时不执行。",
     types: {
       SkillDefinition: {
         id: "string — 业务内唯一",
