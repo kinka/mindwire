@@ -1,0 +1,105 @@
+// MindWire：纯浏览器版 PageWire。
+// 执行契约（listTools / invoke、WebMCP 对齐的工具描述）与 PageWire（中继版）保持一致，
+// 只把「页面 ⇄ 中继 ⇄ 远端 agent」换成「页面 ⇄ postMessage ⇄ 同一浏览器里的 agent」。
+
+export const PROTOCOL = 'mindwire/1';
+
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+export type JsonSchema = { [key: string]: Json };
+
+/** 与 PageWireToolDefinition 相同：字段对齐 WebMCP 草案的稳定核心。 */
+export type ToolDefinition = {
+  name: string;
+  title?: string;
+  description: string;
+  inputSchema?: JsonSchema;
+  annotations?: { readOnlyHint?: boolean; untrustedContentHint?: boolean };
+};
+
+export type ContentBlock = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
+export type ListToolsResult = { tools: ToolDefinition[]; [key: string]: unknown };
+export type InvokeResult = {
+  data?: unknown;
+  content?: ContentBlock[];
+  /** 只在页面进程内使用、不上线：回执发出后再执行（整页跳转类 action），见 page.ts。 */
+  afterReply?: () => void;
+  /** 只在页面进程内使用：回执发出后收起面板（不销毁，对话继续）。 */
+  collapsePanel?: boolean;
+};
+
+export type ConfirmSpec = { title: string; summary?: string; fields?: { label: string; value: string }[]; confirmText?: string };
+export type ConfirmOutcome = 'confirmed' | 'rejected' | 'timeout' | 'unavailable';
+
+export type ExecutorContext = {
+  bizIds: string[];
+  signal: AbortSignal;
+  /** 调用方截止时间（Unix 毫秒），过了就不再发起新的写请求。 */
+  deadline: number;
+  /** 只有调用方（agent 窗口）能审批；页面脚本伪造不出确认。 */
+  confirm(spec: ConfirmSpec): Promise<ConfirmOutcome>;
+};
+
+/** 与 PageWireExecutor 相同的两个方法，多一个 signal/confirm 上下文。 */
+export type Executor = {
+  listTools(request: { domain?: string }, context: ExecutorContext): ListToolsResult | Promise<ListToolsResult>;
+  invoke(request: { tool: string; args: Record<string, unknown> }, context: ExecutorContext): InvokeResult | Promise<InvokeResult>;
+};
+
+/** 页面身份。instance 每次文档加载随机生成：刷新/跳转后 agent 能分清「同一个窗口里换了一个页面」。 */
+export type PageInfo = {
+  instance: string;
+  bizId: string;
+  pageKind?: string;
+  displayName?: string;
+  url: string;
+  title: string;
+  /** 本标签页的稳定 id（页面自己的 sessionStorage，跨整页跳转不变）。嵌在业务页里的智能体靠它找回本标签页的会话。 */
+  tab?: string;
+  /** 按页绑定会话的标识（事项 key、文档 id 等）。有它时智能体按 (bizId, pageId) 找会话，跨标签页也是同一个。 */
+  pageId?: string;
+  /** 页面 SDK 挂了浮层面板（MindWire.init），面板里的智能体可以请页面收起自己。 */
+  shell?: boolean;
+};
+
+/** 面板上悬浮按钮的状态，纯装饰。 */
+export type AgentState = 'idle' | 'busy' | 'tool' | 'ask' | 'done';
+
+// ---- 线上消息：全部带 mw 字段，方便和页面上别的 postMessage 流量区分 ----
+export type Message =
+  // 页面 → agent：加载完成主动通告（发给 parent / opener），或回应 hello
+  | { mw: typeof PROTOCOL; type: 'ready'; page: PageInfo }
+  // 页面 → agent：页面卸载（刷新、跳转、关闭）
+  | { mw: typeof PROTOCOL; type: 'bye'; instance: string }
+  // agent → 页面：探测；页面按 ready 回应
+  | { mw: typeof PROTOCOL; type: 'hello' }
+  | { mw: typeof PROTOCOL; type: 'call'; id: string; instance: string; op: 'list_tools' | 'invoke'; input: Record<string, unknown> }
+  | { mw: typeof PROTOCOL; type: 'cancel'; id: string }
+  | { mw: typeof PROTOCOL; type: 'reply'; id: string; ok: true; result: unknown }
+  | { mw: typeof PROTOCOL; type: 'reply'; id: string; ok: false; error: string }
+  // 写操作审批：页面 → 发起调用的 agent 窗口；agent 先 ack 再给结果
+  | { mw: typeof PROTOCOL; type: 'confirm'; id: string; confirmId: string; spec: ConfirmSpec }
+  | { mw: typeof PROTOCOL; type: 'confirm_ack'; confirmId: string }
+  | { mw: typeof PROTOCOL; type: 'confirm_result'; confirmId: string; approved: boolean }
+  // 浮层面板（MindWire.init）：页面 → 面板里的智能体，填入 / 发送输入框
+  | { mw: typeof PROTOCOL; type: 'compose'; text: string; send: boolean }
+  // 智能体 → 嵌它的页面：运行状态（悬浮按钮表情）、请页面收起面板
+  | { mw: typeof PROTOCOL; type: 'state'; state: AgentState }
+  | { mw: typeof PROTOCOL; type: 'panel'; action: 'close' };
+
+export const isMessage = (data: unknown): data is Message =>
+  !!data && typeof data === 'object' && (data as { mw?: unknown }).mw === PROTOCOL && typeof (data as { type?: unknown }).type === 'string';
+
+export const CONFIRM_ACK_TIMEOUT_MS = 3_000;
+export const CONFIRM_TIMEOUT_MS = 270_000;
+export const CALL_TIMEOUT_MS = 330_000;
+/** 跳转类 action 回执发出后再等这么久才执行 afterReply：让智能体先把结果写进 IndexedDB，再随页面一起重载。 */
+export const AFTER_REPLY_DELAY_MS = 300;
+
+export const REJECTED_ERROR = 'USER_REJECTED：用户拒绝了这次操作，操作未执行。不要重试，也不要换别的工具完成同一操作；先向用户确认意图。';
+export const CONFIRM_TIMEOUT_ERROR = 'CONFIRM_TIMEOUT：用户没有在时限内确认，操作未执行。不要自动重试。';
+export const CONFIRM_UNAVAILABLE_ERROR = 'CONFIRM_UNAVAILABLE：调用方不支持审批，写操作未执行。';
+
+export function randomId(): string {
+  const b = crypto.getRandomValues(new Uint8Array(12));
+  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}

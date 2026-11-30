@@ -1,0 +1,6 @@
+{
+  "name": "mindwire-example-tickets",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@kinka/mindwire": "workspace:*" }
+}

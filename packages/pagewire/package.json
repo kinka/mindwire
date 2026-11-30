@@ -1,0 +1,36 @@
+{
+  "name": "@kinka/pagewire",
+  "version": "0.1.0",
+  "description": "PageWire browser connector: expose page skills to remote agents through an MCP relay. Same skill spec as MindWire.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kinka/mindwire.git",
+    "directory": "packages/pagewire"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./browser": "./dist/pagewire.browser.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "dist",
+    "demo",
+    "scripts",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "bun run scripts/build.ts"
+  },
+  "dependencies": {
+    "@kinka/mindwire": "workspace:*"
+  },
+  "devDependencies": {
+    "@kinka/pagewire-relay": "workspace:*",
+    "express": "^5.2.1",
+    "@types/express": "^5.0.0"
+  }
+}

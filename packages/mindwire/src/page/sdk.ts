@@ -1,0 +1,131 @@
+// MindWire page SDK：业务页加载一个脚本、调一次 init，就完成整套接入：
+//   1. 挂 mindwire/1 协议，把技能暴露给智能体；
+//   2. 注入悬浮按钮 + 面板，面板里是智能体（默认就是 page-sdk.js 所在的那个 MindWire）；
+//   3. 跳转类 action 先回执再跳、跳转后面板自动展开并续跑，写操作审批回到面板里。
+//
+//   <script src="https://agents.example.com/mindwire/page-sdk.js"></script>
+//   <script>MindWire.init({ bizId: 'tickets', skills: [...] })</script>
+//
+// 技能有两种写法都收（见 core/skills.ts），已有页面 SDK 的技能定义通常可以原样传进来。
+import { exposePage, type ExposedPage } from './expose.ts';
+import { composeMessage, createPanel, type Panel, type PanelOptions } from './panel.ts';
+import type { DomainDefinition, SkillDefinition } from '../core/skills.ts';
+import type { AgentState, Executor, PageInfo } from '../core/wire.ts';
+
+export type InitOptions = {
+  /** 业务标识，如 tickets、crm */
+  bizId: string;
+  skills?: SkillDefinition[];
+  domains?: DomainDefinition[];
+  /** 技能由别的运行时持有时（扩展、另一个 iframe），给结构化的执行器；和 skills 二选一。 */
+  executor?: Executor;
+  /** 智能体地址。默认是 page-sdk.js 所在目录，例如 https://host/mindwire/。 */
+  agentUrl?: string;
+  /** 用哪个智能体（MindWire 部署里的 profile id），作为 ?agent= 传给智能体。默认取脚本的 data-agent。 */
+  agent?: string;
+  /** 允许调用本页技能的智能体 origin，默认只有 agentUrl 的 origin。 */
+  allowOrigins?: string[];
+  pageKind?: string;
+  displayName?: string;
+  /** 按页绑定会话（事项 key、文档 id）。不传就按标签页接续会话。 */
+  pageId?: string;
+  /** 浮层设置；false 表示不挂浮层，只挂协议（由业务自己嵌智能体，或智能体用 iframe / 弹窗打开本页）。 */
+  panel?: PanelOptions | false;
+  log?: (line: string) => void;
+};
+
+export type MindWirePage = {
+  readonly info: PageInfo;
+  open(): void;
+  close(): void;
+  toggle(): void;
+  isOpen(): boolean;
+  /** 展开面板，等智能体就绪后填进输入框（不发送）。返回是否在超时前就绪。 */
+  fillInput(text: string, options?: { timeoutMs?: number }): Promise<boolean>;
+  /** 展开面板并发送；智能体正在运行时只填不发。 */
+  sendInput(text: string, options?: { timeoutMs?: number }): Promise<boolean>;
+  /** SPA 换页。pageId 变了会换会话（重载面板）。 */
+  setContext(context: { bizId?: string; pageId?: string | null; pageKind?: string; displayName?: string }): void;
+  /** 智能体运行状态（悬浮按钮表情用的同一份）。 */
+  onState(listener: (state: AgentState) => void): () => void;
+  destroy(): void;
+};
+
+/** 加载本脚本时记下自己的地址：智能体默认就在同一个目录。 */
+const script = typeof document !== 'undefined' ? document.currentScript as HTMLScriptElement | null : null;
+const scriptBase = script?.src ? new URL('./', script.src).href : '';
+const scriptAgent = script?.dataset.agent || '';
+
+let mounted: MindWirePage | null = null;
+
+export function init(options: InitOptions): MindWirePage {
+  if (!options?.bizId || typeof options.bizId !== 'string') throw new Error('MindWire.init：缺少 bizId');
+  if (mounted) { console.info('[mindwire] 已经初始化过，返回已有实例'); return mounted; }
+  const agentUrl = new URL(options.agentUrl || scriptBase || location.href, location.href);
+  if (!/^https?:$/.test(agentUrl.protocol)) throw new Error(`MindWire.init：agentUrl 须是 http(s) 地址：${agentUrl.href}`);
+  const agent = options.agent ?? scriptAgent;
+  const allowOrigins = options.allowOrigins?.length ? options.allowOrigins : [agentUrl.origin];
+
+  let pageId = options.pageId || '';
+  const src = () => {
+    const url = new URL(agentUrl.href);
+    if (agent) url.searchParams.set('agent', agent);
+    return url.href;
+  };
+
+  let panel: Panel | null = null;
+  const listeners = new Set<(state: AgentState) => void>();
+  const wire: ExposedPage = exposePage({
+    bizId: options.bizId, pageKind: options.pageKind, displayName: options.displayName, pageId,
+    allowOrigins, domains: options.domains, log: options.log,
+    ...(options.executor ? { executor: options.executor } : { skills: options.skills ?? [] }),
+    shell: options.panel !== false,
+    framePeers: () => [panel?.frame()?.contentWindow],
+    // 跳转前收起面板（程序性，不改开合状态）：新页面会自动重新展开
+    onAfterReply: (result) => { if (result.collapsePanel ?? !!result.afterReply) panel?.collapse(); },
+  });
+  if (options.panel !== false) {
+    const start = () => { panel = createPanel(options.bizId, src, agentUrl.origin, options.panel || {}); };
+    if (document.body) start(); else document.addEventListener('DOMContentLoaded', start, { once: true });
+  }
+  const onState = (event: MessageEvent) => {
+    const frame = panel?.frame();
+    const data = event.data as { mw?: string; type?: string; state?: AgentState } | null;
+    if (!frame || event.source !== frame.contentWindow || event.origin !== agentUrl.origin || data?.type !== 'state' || !data.state) return;
+    for (const l of listeners) l(data.state);
+  };
+  window.addEventListener('message', onState);
+
+  const compose = async (text: string, send: boolean, timeoutMs?: number) => {
+    if (!panel) return false;
+    panel.open();
+    const ready = await panel.whenReady(timeoutMs);
+    if (!ready) console.warn('[mindwire] 等待智能体就绪超时，仍尝试填入输入框');
+    panel.post(composeMessage(text, send));
+    return ready;
+  };
+
+  mounted = {
+    get info() { return wire.info; },
+    open: () => panel?.open(),
+    close: () => panel?.close(),
+    toggle: () => panel?.toggle(),
+    isOpen: () => panel?.isOpen() ?? false,
+    fillInput: (text, o) => compose(text, false, o?.timeoutMs),
+    sendInput: (text, o) => compose(text, true, o?.timeoutMs),
+    setContext(context) {
+      const nextPageId = context.pageId === undefined ? pageId : context.pageId || '';
+      wire.update({
+        ...(context.bizId ? { bizId: context.bizId } : {}),
+        ...(context.pageKind !== undefined ? { pageKind: context.pageKind } : {}),
+        ...(context.displayName !== undefined ? { displayName: context.displayName } : {}),
+        pageId: nextPageId,
+      });
+      // 换页即换会话：智能体启动时按 pageId 找会话，最简单可靠的做法是重载面板
+      if (nextPageId !== pageId) { pageId = nextPageId; panel?.reload(); }
+    },
+    onState(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+    destroy() { window.removeEventListener('message', onState); wire.stop(); panel?.destroy(); panel = null; mounted = null; },
+  };
+  return mounted;
+}

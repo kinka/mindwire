@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MindWire</title>
+<style>
+  :root { font: 14px/1.5 -apple-system, "PingFang SC", system-ui, sans-serif; color-scheme: light dark; --line: #d0d7de; --muted: #6e7781; --accent: #0969da; }
+  @media (prefers-color-scheme: dark) { :root { --line: #30363d; --muted: #8b949e; --accent: #4493f8; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template-columns: minmax(320px, 1fr) minmax(360px, 1fr); grid-template-rows: auto 1fr; }
+  body.panel { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; }
+  header { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+  header b { font-size: 15px; }
+  #status { color: var(--muted); font-size: 12px; margin-right: auto; }
+  button { font: inherit; border: 1px solid var(--line); background: transparent; color: inherit; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.quiet { border-color: transparent; color: var(--muted); }
+  input, textarea, select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; width: 100%; }
+  textarea { font-family: ui-monospace, monospace; font-size: 12px; }
+  .row { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+  .hint { color: var(--muted); }
+  #side { border-right: 1px solid var(--line); overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+  body.panel #side { border-right: 0; border-bottom: 1px solid var(--line); max-height: 38vh; }
+  body.panel #connect, body.panel #frames { display: none; }
+  /* 宿主页的 SDK 自带标题栏和外壳（插件 embedded），面板里只留对话 */
+  body.embedded #side { display: none; }
+  body.embedded { grid-template-rows: auto 1fr; }
+  /* MindWire.init 的浮层：页面就是父页，不用再列 */
+  body.shell #side { display: none; }
+  body.shell { grid-template-rows: auto 1fr; }
+  body.panel header { gap: 4px; padding: 6px 10px; }
+  body.panel header button { padding: 3px 6px; white-space: nowrap; }
+  body.panel header b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.shell #status, body.embedded #status { flex: 1; font-size: 0; }
+  #frames iframe { width: 100%; height: 420px; border: 1px solid var(--line); border-radius: 6px; margin-top: 8px; background: #fff; }
+  .page { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .page summary { cursor: pointer; }
+  .page small { color: var(--muted); }
+  .page ul { margin: 6px 0; padding-left: 18px; font-size: 12px; }
+  .debug { border-top: 1px dashed var(--line); padding-top: 6px; margin-top: 6px; }
+  pre { white-space: pre-wrap; word-break: break-all; font: 11px/1.4 ui-monospace, monospace; margin: 6px 0 0; max-height: 240px; overflow: auto; }
+  #chat { display: flex; flex-direction: column; min-height: 0; }
+  #log { flex: 1; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .msg { white-space: pre-wrap; padding: 8px 10px; border-radius: 8px; max-width: 92%; }
+  .msg.user { align-self: flex-end; background: color-mix(in srgb, var(--accent) 15%, transparent); }
+  .msg.assistant { align-self: flex-start; border: 1px solid var(--line); }
+  .msg.system { color: #cf222e; font-size: 12px; }
+  .msg.welcome { align-self: center; color: var(--muted); font-size: 12px; text-align: center; }
+  .tool { font-size: 12px; color: var(--muted); border-left: 3px solid var(--line); padding-left: 8px; }
+  .tool.done { border-color: #1a7f37; } .tool.error { border-color: #cf222e; }
+  .confirm { border: 1px solid #bf8700; border-radius: 8px; padding: 10px; background: color-mix(in srgb, #bf8700 8%, transparent); }
+  .confirm dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 6px 0; }
+  .confirm dt { color: var(--muted); } .confirm dd { margin: 0; }
+  .confirm.approved { border-color: #1a7f37; } .confirm.rejected { border-color: #cf222e; opacity: .7; }
+  #compose { border-top: 1px solid var(--line); padding: 10px 14px; display: flex; gap: 8px; align-items: flex-end; }
+  #compose textarea { font-family: inherit; font-size: 14px; resize: none; }
+  dialog { border: 1px solid var(--line); border-radius: 10px; width: min(480px, 92vw); }
+  .resume { display: flex; gap: 10px; align-items: center; padding: 8px 14px; border-top: 1px solid #bf8700; background: color-mix(in srgb, #bf8700 8%, transparent); font-size: 12px; }
+  .resume span { flex: 1; }
+  .resume[hidden] { display: none; }
+  #history-list { max-height: 60vh; overflow: auto; margin: 8px 0; }
+  #history-list .item { flex: 1; text-align: left; display: flex; flex-direction: column; border-color: transparent; }
+  #history-list .item.on { border-color: var(--accent); }
+  #history-list .item b { font-weight: 500; }
+  #history-list .item small { color: var(--muted); }
+  dialog label { display: block; margin-bottom: 8px; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <b id="agent-name">MindWire</b><span id="status"></span>
+  <button id="open-history" class="quiet">历史</button>
+  <button id="reset" class="quiet">新对话</button>
+  <button id="open-settings">模型设置</button>
+  <button id="collapse" class="quiet" title="收起面板" hidden>收起</button>
+</header>
+<section id="side">
+  <div id="connect">
+    <input id="url" placeholder="业务页地址，如 http://localhost:5181/">
+    <div class="row"><button id="embed">嵌入到本页</button><button id="open">弹窗打开</button></div>
+    <p class="hint">两种方式都靠窗口引用 + postMessage 通信，不经过任何服务端。弹窗必须由你点击打开（浏览器只允许用户手势弹窗）。</p>
+  </div>
+  <div id="pages"></div>
+  <div id="frames"></div>
+</section>
+<section id="chat">
+  <div id="log"></div>
+  <div id="resume-bar" class="resume" hidden><span id="resume-note"></span><button id="resume" class="primary">继续</button></div>
+  <div id="compose">
+    <textarea id="input" rows="2" placeholder="例如：列出未关闭的 P0 工单，并在页面上高亮最新那张"></textarea>
+    <button id="send" class="primary">发送</button><button id="stop" hidden>停止</button>
+  </div>
+</section>
+<dialog id="history">
+  <div class="row" style="justify-content:space-between"><b>会话历史</b><span class="hint">只存在本浏览器，保留 30 天 / 最近 50 个</span></div>
+  <div id="history-list"></div>
+  <div class="row"><button id="clear-history" class="quiet">清空全部</button><span style="flex:1"></span><button onclick="this.closest('dialog').close()">关闭</button></div>
+</dialog>
+<dialog id="settings">
+  <form method="dialog">
+    <label>接口协议<select name="api"><option value="anthropic-messages">Anthropic Messages</option><option value="openai-completions">OpenAI Chat Completions</option><option value="openai-responses">OpenAI Responses</option></select></label>
+    <label>接口地址（须允许本站跨域）<input name="baseUrl" placeholder="https://api.anthropic.com" autocomplete="off"></label>
+    <label>API Key<input name="apiKey" type="password" autocomplete="off"></label>
+    <label>模型<input name="model" placeholder="claude-sonnet-5-5" autocomplete="off"></label>
+    <label>额外请求头（每行 Name: value）<textarea name="headers" rows="2" placeholder="anthropic-dangerous-direct-browser-access: true"></textarea></label>
+    <label><input name="remember" type="checkbox" style="width:auto"> 在本浏览器长期记住 Key（否则只在本标签页）</label>
+    <div class="row"><button class="primary">保存</button><button value="cancel" formnovalidate>取消</button></div>
+  </form>
+</dialog>
+<script src="config.js"></script>
+<script type="module" src="console.js"></script>
+</body>
+</html>

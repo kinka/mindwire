@@ -1,0 +1,63 @@
+{
+  "name": "@kinka/mindwire",
+  "version": "0.1.0",
+  "description": "Browser-native page skills for AI agents: business pages expose skills with one script tag, an in-browser agent calls them over postMessage. No relay server.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kinka/mindwire.git",
+    "directory": "packages/mindwire"
+  },
+  "keywords": [
+    "agent",
+    "llm",
+    "page-skills",
+    "webmcp",
+    "postMessage",
+    "browser"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./core": "./src/core/index.ts",
+    "./page": "./src/page/index.ts",
+    "./agent": "./src/agent/index.ts",
+    "./runtime": "./src/runtime/index.ts",
+    "./console": "./src/console/index.ts",
+    "./build": "./scripts/build.ts",
+    "./console.html": "./console.html",
+    "./dist/*": "./dist/*"
+  },
+  "bin": {
+    "mindwire-serve": "./bin/serve.ts"
+  },
+  "files": [
+    "src",
+    "dist",
+    "bin",
+    "scripts",
+    "console.html",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "bun run scripts/build.ts"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-agent-core": "^0.84.1",
+    "@earendil-works/pi-ai": "^0.84.1"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-agent-core": {
+      "optional": true
+    },
+    "@earendil-works/pi-ai": {
+      "optional": true
+    }
+  },
+  "sideEffects": [
+    "./src/page/global.ts",
+    "./src/console/main.ts",
+    "./src/console/default-agent.ts"
+  ]
+}

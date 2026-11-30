@@ -1,0 +1,207 @@
+# MindWire
+
+让智能体直接调用业务网页的能力。
+
+业务页声明几个「页面技能」，智能体就能读页面上的数据、在页面上办事，用的是用户在那个页面的登录态。同一套技能规范有两条传输：
+
+- **MindWire**：智能体也在浏览器里（面板、弹窗、嵌入），只走 `postMessage`，没有中继服务；模型请求由浏览器直连网关，服务端只发静态文件。
+- **PageWire**：智能体在远端（任意 MCP 客户端），页面经 MCP 中继接入，支持配对码、发现、宿主绑定三种路由。
+
+```html
+<script src="https://agents.example.com/mindwire/page-sdk.js"></script>
+<script>
+  MindWire.init({
+    bizId: 'tickets',
+    skills: [{
+      id: 'tickets', name: '工单', description: '查询、新建工单',
+      actions: {
+        list: { description: '列出工单', sideEffect: 'none', handler: (p) => ({ ok: true, data: listTickets(p) }) },
+        create: { description: '新建工单', sideEffect: 'write', params: { title: '必填，标题' },
+                  handler: (p) => ({ ok: true, outcome: 'committed', data: createTicket(p) }) },
+      },
+    }],
+  });
+</script>
+```
+
+页面右下角出现一个 ✦，点开就是智能体面板。写操作会先在面板里弹审批卡，用户确认了才执行。
+
+## 仓库结构
+
+```text
+packages/mindwire/        @kinka/mindwire：技能规范（core）、页面 SDK、浏览器智能体运行时与控制台
+packages/pagewire/        @kinka/pagewire：浏览器 connector，把页面技能接到 MCP 中继
+packages/pagewire-relay/  @kinka/pagewire-relay：MCP 中继服务（独立运行：pagewire-relay --port 8010）
+examples/tickets/         演示业务「工单台」+ 本地两 origin 的 dev 服务
+```
+
+`@kinka/mindwire` 按子路径分层，每层都能单独用：
+
+| 子路径 | 内容 | 依赖 |
+|---|---|---|
+| `@kinka/mindwire/core` | 协议 `mindwire/1`、技能规范、执行器、审批、outcome | 无 |
+| `@kinka/mindwire/page` | 业务页 SDK：`init`、`exposePage`、浮层面板；另有打好的 `dist/page-sdk.js` | 无 |
+| `@kinka/mindwire/agent` | 连页面：`PageHub`、`pageTools`（技能 → 模型工具）、`defineAgent` | pi 的类型 |
+| `@kinka/mindwire/runtime` | 智能体运行时：`AgentRuntime`、模型直连、会话持久化、跳转续跑 | `@earendil-works/pi-agent-core`、`pi-ai`（peer） |
+| `@kinka/mindwire/console` | 现成的智能体页面（控制台 / 浮层面板），支持插件 | 同上 |
+| `@kinka/mindwire/build` | 构建 `page-sdk.js`、`console.js`、`console.html` | Bun |
+| `mindwire-serve`（bin） | 部署用的静态服务 | Bun |
+
+```sh
+bun install
+bun run dev          # 智能体 http://localhost:5180/   page SDK http://localhost:5180/page-sdk.js
+                     # 业务页 http://localhost:5181/（只加载一行 page-sdk.js）
+                     # 用 http://127.0.0.1:5181/ 打开时，面板是真正的跨站 iframe
+bun test && bun run typecheck && bun run build
+```
+
+> 现阶段包里发布的是 TypeScript 源码，需要用支持 TS 的打包器（Bun、Vite、esbuild 等）引用；不打包的页面直接用 `page-sdk.js`。
+
+## 业务页：`MindWire.init`
+
+`init` 一次做完这些事：
+
+- **挂协议**：页面技能对智能体可见。写操作的审批卡发回发起调用的智能体窗口，3 秒内没有 ack 就不执行（fail-closed）。
+- **挂浮层**：悬浮按钮 + 面板，面板里是 `page-sdk.js` 所在那个 MindWire 部署的智能体。iframe 第一次展开才创建，收起只隐藏、不销毁；样式在 closed shadow DOM 里。
+- **找智能体**：智能体地址和允许的 origin 默认取脚本自己的地址。用 `agentUrl` / `allowOrigins` / `agent`（也可以写在脚本的 `data-agent` 上）覆盖。
+- **跨页续跑**：
+  - 用户开着面板整页跳转，新页面自动重新展开面板，智能体从 IndexedDB 接上会话、继续上一轮。
+  - 跳转类 action 返回 `afterReply`：SDK 先把回执送到智能体，再收起面板、执行跳转。
+  - 用户在面板里点「收起」或点悬浮按钮关闭后，换页不再自动展开。
+- **会话绑定**：传了 `pageId`（事项 key、文档 id）就按 `(bizId, pageId)` 绑定会话，跨标签页也是同一个；不传就按标签页接续。
+- **返回的句柄**：`open / close / toggle / fillInput / sendInput / setContext({ pageId }) / onState / destroy`。
+
+技能有两种写法，可以混用：
+
+- **严格写法**：`paramsSchema`（JSON Schema，`required` 会被校验）+ 必写 `sideEffect`。
+- **宽松写法**：裸 handler 当只读；`params` 写自然语言说明；`sideEffect` 不写就是 `none`。
+
+两种写法都支持：回执带 `outcome`（`not_submitted / committed / failed / partial / unknown`，失败时标签贴在 error 前面，成功时并进 data）、`afterReply`、`collapsePanel`，handler 里用 `ctx.confirm`（或 `ctx.requestConfirm`）自己发审批。
+
+只要协议、自己嵌智能体时，传 `panel: false`。打包的项目用 `import { init } from '@kinka/mindwire/page'`。
+
+## 智能体：部署和扩展
+
+一个 MindWire 部署可以带多个智能体，按 `?agent=<id>` 选。它们共用模型直连、会话持久化、跳转续跑、页面技能展开、审批卡；各自不同的只有提示词、额外工具和接哪些业务的页面：
+
+```ts
+import { defineAgent } from '@kinka/mindwire/agent';
+import { startConsole } from '@kinka/mindwire/console';
+
+defineAgent({
+  id: 'crm', name: 'CRM 助手', bizIds: ['crm'],
+  systemPrompt: ({ pages }) => `你是 CRM 助手……`,
+  tools: ({ hub }) => [],            // 可选：页面技能之外的工具
+});
+startConsole(window.MINDWIRE_CONFIG, { plugins: [] });
+```
+
+- `bizIds` 限定只接这些业务的页面；会话按智能体分区。
+- **插件**（`ConsolePlugin`）：接别的协议（例如已有页面 SDK 的父页协议，用 `hub.attach(driver)` 挂进来）、换会话绑定方式、把运行状态回报给宿主页。
+- **只要页面技能**：已经有自己智能体的前端，用 `@kinka/mindwire/agent` 的 `PageHub` + `pageTools` + `PAGE_RULES` 就够了，不会带上运行时。
+- **自己的部署**：写一个控制台入口，用 `build({ consoleEntry })` 打包，`mindwire-serve --dist <目录>` 发布：
+
+```sh
+mindwire-serve --public-origin https://agents.example.com --base /mindwire \
+  --dist ./dist --allow-origin https://crm.example.com --agents default,crm [--mount /demo/=./demo]
+```
+
+## PageWire：给远端智能体用
+
+```ts
+import { createPageWire } from '@kinka/pagewire';
+const wire = createPageWire({ serverUrl: 'https://relay.example.com', bizId: 'tickets', skills });  // 同一份 skills
+await wire.connect();
+```
+
+```sh
+pagewire-relay --port 8010            # MCP：/（配对码）、/discovery（模型选页面）、/bound（宿主绑定）
+```
+
+- 技能规范和 MindWire 相同：同一份 `skills` 可以同时交给 `MindWire.init` 和 `createPageWire`。
+- 经中继调用时远端智能体不在用户眼前，没有审批通道：`sideEffect: 'write'` 的 action 回 `outcome: not_submitted`，不执行。需要远端写操作的页面用 Executor 模式自己决定审批方式。
+- 中继的页面注册、绑定、在途调用都在进程内存里，单实例部署；浏览器 SDK 由中继托管在 `/pagewire.js`，说明页在 `/`。
+- 详见 [`packages/pagewire`](packages/pagewire/README.md) 和 [`packages/pagewire-relay`](packages/pagewire-relay/README.md)。
+
+## 三种拓扑
+
+```text
+A 嵌入：agent 页 ──iframe──▶ 业务页            hub.embed(url)          页面看 window.parent
+B 弹窗：agent 页 ──window.open──▶ 业务页       hub.open(url)，需用户点击   页面看 window.opener
+C 面板：业务页 ──iframe──▶ agent 页（侧栏）    MindWire.init 的浮层     agent 看 window.parent，页面看自己嵌的 frame
+```
+
+浮层的 iframe 在 closed shadow DOM 里，不计入 `window.frames`，所以 SDK 把面板窗口显式交给协议层（`framePeers`）。
+
+## 协议 `mindwire/1`
+
+所有消息都带 `mw: "mindwire/1"` 字段：
+
+- `ready {page}`：页面加载后主动发给 parent 和 opener，也用来回应 `hello`。`page.instance` 每次文档加载随机生成。
+- `bye {instance}`：页面在 `pagehide` 时发出。
+- `hello`：agent 探测页面。
+- `call {id, instance, op: list_tools|invoke, input}` 和 `reply {id, ok, result|error}`。`call` 必须带当前 instance，否则拒绝执行，这样刷新或跳转之后不会把调用发错页面。
+- `cancel {id}`：agent 的 AbortSignal 会传到页面里的 handler。
+- `confirm {id, confirmId, spec}`、`confirm_ack`、`confirm_result`：只有发起这次调用的窗口、正确的 origin、带上这次的 confirmId，才能完成审批。
+- 浮层面板用的三条：
+  - `compose {text, send}`：页面 → 面板，对应 `fillInput` / `sendInput`。
+  - `state {state}`：面板 → 页面，悬浮按钮表情（busy / tool / ask / done）。
+  - `panel {action: 'close'}`：面板里点「收起」。
+- `PageInfo` 里的 `pageId` 用于按页绑定会话，`shell` 表示页面挂了浮层。
+
+执行契约是 `listTools({domain})` / `invoke({tool, args})`，工具描述对齐 WebMCP 草案的稳定核心。同一个 `Executor` 也可以挂到别的传输上（例如经服务端中继给远端智能体用）。
+
+生命周期：
+
+- 弹窗里整页跳转后，新文档会主动发 `ready`。同一个 Window 换了 instance，hub 就让旧实例在途的调用立即失败，并换上新实例。
+- 弹窗被关掉、iframe 被移除时不会发 `bye`，由 hub 每秒检查一次兜底。
+- 从 bfcache 恢复时页面会重新发 `ready`。
+
+## 会话持久化与跳转续跑
+
+会话存在浏览器本地的 IndexedDB，不上传。每条消息结束都写一次，不等一轮结束：面板模式下业务页一跳转，智能体 iframe 随时可能被卸载。保留 30 天或最近 50 个会话。
+
+1. 嵌面板的一方记住面板是开着的（第一方 sessionStorage），整页跳转后重新打开面板。`MindWire.init` 的浮层已经做了。
+2. 智能体重载后，等所在业务页发来 `ready`。有 `pageId` 就按 `(智能体, bizId, pageId)` 找会话，这页没绑过会话就是新对话；否则用 `tab` id 找本标签页正在用的会话。
+3. `repair()`：最后一轮里发出了、但没收到结果的工具调用，补一条「结果未知（INTERRUPTED）」的结果。模型接口要求每个工具调用都有结果，模型也需要知道别盲目重试写操作。
+4. 所有调用都有结果、且 60 秒内刚被打断（典型情况：`goto` 先回执、页面才跳），等页面重新上线后自动继续。有结果未知的调用时，只显示「继续」按钮，由用户决定。
+
+两个踩过的坑：
+
+- **跨站 iframe 里的 sessionStorage 跨父页跳转不可靠**，所以「本标签页用哪个会话」的 `tab` id 由页面在第一方 sessionStorage 里生成，随 `ready` 发给智能体。
+- **存储按顶层站点分区**：嵌在 A 站里的面板和顶层打开的智能体页，看到的是两份 IndexedDB，历史是「每个宿主站点一份」。
+
+## 边界
+
+1. **没有窗口关系的独立标签页连不上。** 用户自己在另一个标签页打开的跨站页面没有窗口引用；要连这类页面得靠浏览器扩展或服务端中继。MindWire 覆盖的是「智能体和页面本来就在一起」的场景。
+2. **弹窗必须由用户手势触发**，所以 `open` 不作为工具暴露给模型。
+3. **模型网关必须允许浏览器跨域（CORS）**，包括 SDK 带的 `anthropic-dangerous-direct-browser-access`、`x-stainless-*` 等请求头。
+4. **key 在浏览器里。** 适合每个用户自带 key，或者网关签发短期令牌；要隐藏 key 就得经同源服务转发。
+5. **一次运行中工具集固定。** 运行中途上线的页面用 `page_list` + `page_call` 兜底，下一轮再展开。每轮开始前每个页面最多等 5 秒拉技能清单。
+6. **页面跳转会打断进行中的调用。** 在途调用的结果拿不到，只能标为「结果未知」。
+
+## 安全模型
+
+- 页面只理会结构关系上的对端（parent、opener、本页嵌的 iframe），并且要求它们的 origin 在 `allowOrigins` 里。同一浏览器里其它标签页的脚本拿不到这些窗口引用。
+- 智能体同样只理会自己嵌入或打开的窗口，以及自己的 parent 和 opener，并校验 origin。回复只认发往的那个窗口。
+- `sideEffect: 'write'` 默认先审批，审批卡显示在智能体窗口；3 秒内没有 ack 就不执行。
+- 页面返回内容写进 DOM 一律用 `textContent`，模型给的文本不拼成 HTML。
+- 主要残余风险：被授权的业务页本身被 XSS 攻破后，可以冒充页面给智能体回假数据。这属于页面自身的安全问题。
+
+## 测试
+
+- 单元测试：技能执行器（两种写法、outcome、afterReply）、`repair`、依赖边界（`core` / `page` 不能引用智能体侧和 pi）。
+- PageWire：connector 对真实 wire 路由的集成测试（含「Skills 模式经中继写操作不执行」）；中继的注册、配对、绑定、业务范围、三种 MCP 路由（拉起独立中继、用 MCP 客户端核对各自的工具集）。
+- 端到端（browser-harness，`examples/tickets/e2e/`）：
+  - `page-sdk.py`（不需要模型）：一行接入、握手、审批、`afterReply` 跳转后面板自动展开重连、`fillInput`、收起后换页保持关闭。
+  - `panel-goto.py`（需要允许 CORS 的网关，`MW_BASE` / `MW_KEY` / `MW_MODEL`）：真实模型下的跳转续跑。
+
+## 路线
+
+- **发布产物**：npm 包改为发布编译后的 JS + `.d.ts`。
+- **WebMCP 适配**：页面用 `navigator.modelContext.registerTool` 注册的工具包成 Executor。
+- **领域目录**：技能多了以后改成「常用技能直接展开 + `<page>__catalog` 两跳」。
+
+## License
+
+MIT

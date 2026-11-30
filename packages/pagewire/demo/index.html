@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PageWire 试点页</title>
+<style>
+  body { font-family: -apple-system, "PingFang SC", sans-serif; max-width: 720px; margin: 40px auto; padding: 0 16px; color: #222; }
+  h1 { font-size: 20px; }
+  .row { margin: 12px 0; display: flex; gap: 8px; align-items: center; }
+  input[type=text] { flex: 1; padding: 6px 8px; font-family: monospace; }
+  button { padding: 6px 14px; cursor: pointer; }
+  #state { font-weight: bold; }
+  #state.online { color: #0a7d32; } #state.offline, #state.idle { color: #b3261e; } #state.connecting { color: #b8860b; }
+  pre { background: #f6f6f6; padding: 12px; overflow-x: auto; font-size: 12px; }
+  textarea { width: 100%; height: 80px; box-sizing: border-box; }
+  #log { font-size: 12px; color: #555; white-space: pre-wrap; }
+
+  /* 示例：给 SDK mountPairingUI 的 class 钩子上样式（SDK 本身不带任何 CSS） */
+  .pagewire-pairing { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .pagewire-pairing__button { padding: 6px 16px; border: 1px solid #0a7d32; border-radius: 6px; background: #0a7d32; color: #fff; }
+  .pagewire-pairing__button[data-state="waiting"] { background: #b8860b; border-color: #b8860b; }
+  .pagewire-pairing__button[data-state="paired"] { background: #b3261e; border-color: #b3261e; }
+  .pagewire-pairing__button:disabled { opacity: .55; cursor: default; }
+  .pagewire-pairing__code { font-family: monospace; font-size: 20px; letter-spacing: 2px; background: #f6f6f6; padding: 4px 10px; border-radius: 6px; }
+  .pagewire-pairing__countdown { font-size: 12px; color: #b8860b; letter-spacing: normal; }
+</style>
+</head>
+<body>
+<h1>PageWire 试点页</h1>
+<p>本页可切换 <b>Skills</b> 与 <b>Executor</b> 两种页面执行模式。根路径 <code>/</code> 默认是 <b>Paired</b> 路由：由用户点击「连接 agent」把本页与某个 MCP 会话点对点配对；Discovery 路由（<code>list_pages</code> + 公开 pageId）已挪到 <code>/discovery</code>。</p>
+
+<div class="row">
+  <label>执行模式</label>
+  <select id="executionMode">
+    <option value="skills">Skills（PageWire 管理技能）</option>
+    <option value="executor">Executor（宿主管理工具）</option>
+  </select>
+</div>
+
+<div class="row">
+  <label>服务地址</label>
+  <input type="text" id="serverUrl" value="http://127.0.0.1:18333" />
+  <button id="connectBtn">接线</button>
+  <span>状态：<span id="state" class="idle">idle</span></span>
+</div>
+
+<h3>连接 agent（Paired 模式）· 方式一：裸 API 手搓 UI</h3>
+<p style="font-size:13px;color:#555;margin:0 0 8px;">接线后点击下面按钮，本页（且仅本页）会显示一个一次性配对码。把它读给 agent，agent 调 <code>claim({code})</code> 即把<b>当前 MCP 会话</b>绑定到本页。配对码短期有效、用后即焚，不会广播给其它页面。下面这套按钮/配对码框都是本页手写的，直接调 <code>wire.createPairingCode()</code> / <code>wire.unpair()</code>。</p>
+<div class="row">
+  <button id="pairBtn" disabled>连接 agent</button>
+  <button id="unpairBtn" disabled>断开 agent</button>
+  <span id="pairStatus" style="font-size:13px;color:#555;"></span>
+</div>
+<pre id="pairCodeBox">（接线后点击「连接 agent」获取配对码）</pre>
+
+<h3>方式二：<code>mountPairingUI</code> 一行接入</h3>
+<p style="font-size:13px;color:#555;margin:0 0 8px;">同一个 <code>wire</code>，改用 SDK 内置的 <code>mountPairingUI(wire, target)</code>：出码、倒计时、配对后自动隐藏、断开全部封装好。SDK <b>不带任何 CSS</b>，只吐 <code>pagewire-pairing__*</code> class 钩子——下面的外观全部来自本页 <code>&lt;style&gt;</code> 里针对这些 class 写的示例样式。</p>
+<div id="pairingUiMount"></div>
+
+<h3>Agent MCP 配置（Paired 模式，默认根路径）</h3>
+<p style="font-size:13px;color:#555;margin:0 0 8px;">配置写死即可：agent 用固定 URL 连接，靠 <code>claim({code})</code> 完成会话级配对，无需在配置里注入任何页面标识。<code>X-PageWire-Biz-Ids</code> 限制可见业务；本地未设置 access token 时可删掉 Authorization。</p>
+<div class="row"><button id="copyMcpBtn">复制 MCP 配置</button></div>
+<pre id="mcpConfig">（加载中）</pre>
+
+<h3>当前 pageId（仅 Discovery 路由 <code>/discovery</code> 需要）</h3>
+<p style="font-size:13px;color:#555;margin:0 0 8px;">Paired 模式下 agent 不需要 pageId。若改用 <code>/discovery</code> 路由，agent 先 <code>list_pages</code>，再对这个 <code>pageId</code> 调用 <code>list_tools</code> / <code>invoke</code>。</p>
+<div class="row"><button id="copyPageIdBtn" disabled>复制 pageId</button></div>
+<pre id="pageIdBox">（接线后显示）</pre>
+
+<h3>当前执行定义</h3>
+<p style="font-size:13px;color:#555;margin:0 0 8px;">Skills 模式由 SDK 生成工具；Executor 模式由本页结构化 <code>listTools/invoke</code> 返回同名能力。完整规约见服务 <code>/skill-spec</code>。</p>
+<pre id="skillDefs">（接线后展示）</pre>
+
+<h3>页面内存数据（技能的数据源）</h3>
+<p>备忘录（<code>notes.read</code> 读到的就是这里的内容）：</p>
+<textarea id="notes">今天的待办：验证 PageWire 端到端链路。</textarea>
+<p>计数器：<b id="counter">0</b>（agent 可调 <code>counter.increment</code> / <code>counter.read</code>）</p>
+
+<h3>调用日志</h3>
+<div id="log"></div>
+
+<script type="module">
+// 服务基地址推导：支持网关前缀部署（如 https://agents.example.com/mcp/pagewire/demo
+// → 基地址 https://agents.example.com/mcp/pagewire）
+const serviceBase = location.origin + location.pathname
+  .replace(/\/index\.html$/, "")
+  .replace(/\/$/, "")
+  .replace(/\/demo$/, "");
+
+// 由 pagewire 服务直出（GET /demo）时加载同源托管的 UMD SDK（挂全局 PageWire）
+// 并预填服务地址；从静态目录打开（本地开发）时回退到本地 ESM 构建产物
+let createPageWire, mountPairingUI;
+try {
+  const ns = await new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = `${serviceBase}/pagewire.js`;
+    script.onload = () =>
+      window.PageWire ? resolve(window.PageWire) : reject(new Error("PageWire global missing"));
+    script.onerror = () => reject(new Error(`load failed: ${script.src}`));
+    document.head.appendChild(script);
+  });
+  ({ createPageWire, mountPairingUI } = ns);
+  document.getElementById("serverUrl").value = serviceBase;
+} catch {
+  ({ createPageWire, mountPairingUI } = await import("../dist/index.js"));
+}
+
+const $ = (id) => document.getElementById(id);
+let count = 0;
+const log = (msg) => { $("log").textContent = `${new Date().toLocaleTimeString()} ${msg}\n` + $("log").textContent; };
+
+let wire = null;
+let pairingUiHandle = null;
+
+const demoSkills = [
+  {
+    id: "notes",
+    name: "页面备忘录",
+    description: "读取当前页面备忘录文本框里的内容（只读）",
+    actions: {
+      read: () => {
+        log("notes.read 被调用");
+        return { ok: true, data: { notes: $("notes").value } };
+      },
+    },
+  },
+  {
+    id: "counter",
+    name: "页面计数器",
+    description: "读取或递增页面上的计数器（increment 有副作用：计数 +1）",
+    actions: {
+      read: () => ({ ok: true, data: { count } }),
+      increment: () => {
+        count += 1;
+        $("counter").textContent = String(count);
+        log(`counter.increment 被调用 → ${count}`);
+        return { ok: true, data: { count } };
+      },
+    },
+  },
+];
+
+const toolDefinitions = demoSkills.flatMap((skill) =>
+  Object.keys(skill.actions).map((action) => ({
+    name: `${skill.id}.${action}`,
+    title: `${skill.name} · ${action}`,
+    description: `[${skill.name}] ${skill.description}`,
+    inputSchema: { type: "object" },
+  })),
+);
+
+const renderExecutionDefinition = () => {
+  const mode = $("executionMode").value;
+  $("skillDefs").textContent = JSON.stringify(
+    mode === "skills"
+      ? {
+          mode,
+          skills: demoSkills.map((s) => ({ id: s.id, name: s.name, description: s.description, actions: Object.keys(s.actions) })),
+          note: "PageWire 内置 Skills executor 自动生成 tools",
+        }
+      : {
+          mode,
+          executor: ["listTools(request, context)", "invoke(request, context)"],
+          tools: toolDefinitions,
+          note: "宿主拥有 registry，PageWire 只调用结构化 Executor",
+        },
+    null,
+    2,
+  );
+};
+renderExecutionDefinition();
+$("executionMode").addEventListener("change", renderExecutionDefinition);
+
+const renderMcpConfig = (serverUrl) => {
+  const base = String(serverUrl || "").replace(/\/+$/, "");
+  const config = {
+    mcpServers: {
+      pagewire: {
+        type: "http",
+        url: `${base}/`,
+        headers: {
+          Authorization: "Bearer <PAGEWIRE_MCP_ACCESS_TOKEN>",
+          "X-PageWire-Biz-Ids": "pagewire-demo",
+        },
+      },
+    },
+  };
+  $("mcpConfig").textContent = JSON.stringify(config, null, 2);
+};
+
+// 每秒刷新配对码剩余有效期；到期后提示重新获取
+let pairCountdownTimer = null;
+const stopPairCountdown = () => {
+  if (pairCountdownTimer) { clearInterval(pairCountdownTimer); pairCountdownTimer = null; }
+};
+const renderPairCode = (code, expiresAt) => {
+  const tick = () => {
+    const secondsLeft = Math.max(0, Math.round((new Date(expiresAt).getTime() - Date.now()) / 1000));
+    $("pairCodeBox").textContent = JSON.stringify({
+      code,
+      expiresInSeconds: secondsLeft,
+      agentUsage: [`claim({ code: "${code}" })`, "list_tools({})", "invoke({ tool: \"notes.read\", args: {} })"],
+      note: "把 code 读给 agent；一次性使用，用后即焚。",
+    }, null, 2);
+    if (secondsLeft <= 0) {
+      stopPairCountdown();
+      $("pairStatus").textContent = "配对码已过期，请重新点击「连接 agent」";
+    }
+  };
+  stopPairCountdown();
+  tick();
+  pairCountdownTimer = setInterval(tick, 1000);
+};
+
+renderMcpConfig($("serverUrl").value);
+$("serverUrl").addEventListener("input", () => renderMcpConfig($("serverUrl").value));
+$("serverUrl").addEventListener("change", () => renderMcpConfig($("serverUrl").value));
+
+$("copyMcpBtn").addEventListener("click", async () => {
+  await navigator.clipboard.writeText($("mcpConfig").textContent);
+  log("MCP 配置已复制到剪贴板");
+});
+
+$("copyPageIdBtn").addEventListener("click", async () => {
+  const pageId = wire?.pageId?.();
+  if (!pageId) return;
+  await navigator.clipboard.writeText(pageId);
+  log(`pageId 已复制：${pageId}`);
+});
+
+$("pairBtn").addEventListener("click", async () => {
+  if (!wire) return;
+  $("pairBtn").disabled = true;
+  $("pairStatus").textContent = "正在获取配对码…";
+  try {
+    const { code, expiresAt } = await wire.createPairingCode();
+    renderPairCode(code, expiresAt);
+    $("pairStatus").textContent = "把配对码读给 agent";
+    log(`配对码已生成：${code}`);
+  } catch (error) {
+    stopPairCountdown();
+    $("pairCodeBox").textContent = `获取配对码失败：${error?.message || error}`;
+    $("pairStatus").textContent = "";
+    log(`配对码获取失败：${error?.message || error}`);
+  } finally {
+    $("pairBtn").disabled = false;
+  }
+});
+
+$("unpairBtn").addEventListener("click", async () => {
+  if (!wire) return;
+  $("unpairBtn").disabled = true;
+  try {
+    const { removed } = await wire.unpair();
+    log(`已主动断开 ${removed} 个已配对会话`);
+  } catch (error) {
+    log(`断开失败：${error?.message || error}`);
+  }
+});
+
+// 服务端在 agent claim / 断开时通过 SSE 推 paired 事件，SDK 转成回调；
+// 这里据此显示配对状态并切换「断开 agent」按钮 —— 闭环反馈的核心。
+const reflectPaired = (paired) => {
+  $("unpairBtn").disabled = !paired;
+  if (paired) {
+    stopPairCountdown();
+    $("pairStatus").textContent = "✅ 已有 agent 配对到本页";
+    $("pairCodeBox").textContent = "（已配对，如需重新出码请先断开）";
+  } else if (wire?.pageId?.()) {
+    $("pairStatus").textContent = "尚无 agent 配对";
+  }
+};
+
+$("connectBtn").addEventListener("click", async () => {
+  wire?.disconnect();
+  stopPairCountdown();
+  $("pairBtn").disabled = true;
+  $("unpairBtn").disabled = true;
+  $("pairStatus").textContent = "";
+  $("pairCodeBox").textContent = "（接线后点击「连接 agent」获取配对码）";
+  renderMcpConfig($("serverUrl").value);
+  const common = {
+    serverUrl: $("serverUrl").value,
+    bizId: "pagewire-demo",
+    pageKind: "demo",
+    displayName: `PageWire ${$("executionMode").value} 试点页`,
+    onStateChange: (state) => {
+      $("state").textContent = state;
+      $("state").className = state;
+      log(`状态 → ${state}`);
+    },
+    onPairedChange: (paired) => {
+      log(`配对状态 → ${paired ? "已配对" : "未配对"}`);
+      reflectPaired(paired);
+    },
+    onPairingCodeExpired: () => {
+      $("pairStatus").textContent = "配对码已过期，请重新点击「连接 agent」";
+      log("配对码已过期");
+    },
+  };
+  const options = $("executionMode").value === "skills"
+    ? { ...common, skills: demoSkills }
+    : {
+        ...common,
+        executor: {
+          listTools: () => ({ tools: toolDefinitions, mode: "executor", href: location.href }),
+          async invoke({ tool, args }) {
+            const [skillId, action] = tool.split(".");
+            const skill = demoSkills.find((item) => item.id === skillId);
+            const handler = skill?.actions[action];
+            if (!handler) throw new Error(`unknown demo tool: ${tool}`);
+            const outcome = await handler(args);
+            if (!outcome.ok) throw new Error(outcome.error || `${tool} failed`);
+            return { data: outcome.data ?? null };
+          },
+        },
+      };
+  wire = createPageWire(options);
+  await wire.connect();
+  const pageId = wire.pageId();
+  $("pageIdBox").textContent = JSON.stringify({
+    pageId,
+    usage: [
+      "list_pages()",
+      `list_tools({ pageId: "${pageId}" })`,
+      `invoke({ pageId: "${pageId}", tool: "notes.read", args: {} })`,
+      `invoke({ pageId: "${pageId}", tool: "counter.increment", args: {} })`,
+    ],
+    note: "pageToken 由 SDK 私密管理，不会展示在页面上。",
+  }, null, 2);
+  $("copyPageIdBtn").disabled = !pageId;
+  $("pairBtn").disabled = !pageId;
+  reflectPaired(wire.paired());
+
+  // 方式二：把内置配对 UI 挂到 #pairingUiMount（每次重新接线都先销毁旧的再挂新 wire）
+  pairingUiHandle?.destroy();
+  pairingUiHandle = mountPairingUI(wire, $("pairingUiMount"), {
+    onError: (error) => log(`mountPairingUI 出错：${error?.message || error}`),
+  });
+
+  log(`接线成功，pageId=${pageId}`);
+});
+</script>
+</body>
+</html>

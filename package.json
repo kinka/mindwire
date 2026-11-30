@@ -1,0 +1,21 @@
+{
+  "name": "mindwire-monorepo",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "examples/*"
+  ],
+  "scripts": {
+    "dev": "bun run examples/tickets/serve.ts",
+    "build": "bun run packages/mindwire/scripts/build.ts && bun run packages/pagewire/scripts/build.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-agent-core": "0.84.1",
+    "@earendil-works/pi-ai": "0.84.1",
+    "@types/bun": "latest",
+    "typescript": "^5.6.0"
+  }
+}
