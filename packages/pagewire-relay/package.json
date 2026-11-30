@@ -1,6 +1,6 @@
 {
   "name": "@kinka/pagewire-relay",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MCP relay for PageWire: remote agents call skills on browser pages through Streamable HTTP; pages connect over SSE + POST.",
   "type": "module",
   "license": "MIT",
