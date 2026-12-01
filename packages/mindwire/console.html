@@ -24,6 +24,9 @@
   /* 宿主页的 SDK 自带外壳（插件 embedded），或 MindWire.init 的浮层（页面就是父页）：只留对话 */
   body.embedded #side, body.shell #side { display: none; }
   body.embedded, body.shell { grid-template-rows: minmax(0, 1fr); }
+  /* 浮层里：标题栏可拖动面板 */
+  body.shell .mw-head { cursor: grab; user-select: none; }
+  body.shell .mw-head button { cursor: pointer; }
   #frames iframe { width: 100%; height: 420px; border: 1px solid var(--line); border-radius: 6px; margin-top: 8px; background: #fff; }
   .page { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
   .page summary { cursor: pointer; }

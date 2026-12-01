@@ -12,6 +12,8 @@ import { AgentRuntime } from '../agent/runtime.ts';
 import * as store from '../agent/store.ts';
 import { ChatPanel } from '../chat/panel.ts';
 import { h } from '../chat/dom.ts';
+import { ICONS } from '../chat/icons.ts';
+import { cleanScenes, cleanTheme } from '../core/theme.ts';
 import type { AgentState } from '../core/wire.ts';
 
 /** 插件拿到的东西。 */
@@ -93,20 +95,19 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
 
   // ---------- 对话 ----------
   const status = h('span', { class: 'mw-console-status' });
-  const collapse = h('button', { type: 'button', class: 'mw-icon', textContent: '–', title: '收起面板', 'aria-label': '收起面板', hidden: true });
+  const collapse = h('button', { type: 'button', class: 'mw-icon', innerHTML: ICONS.minimize, 'data-tip': '收起面板', 'aria-label': '收起面板', hidden: true });
   chat = new ChatPanel({
     runtime,
     container: $('chat'),
     layout: { mode: 'fill' },
     title: profile.name,
-    eyebrow: 'MINDWIRE',
     empty: profile.welcome ?? profile.description,
     placeholder: profile.placeholder,
     settings: {
       get: () => settings,
       set: (s) => { settings = s; saved.store(s); },
       baseUrlDefault: llm.baseUrl,
-      guideHint: 'Key 只保存在这个浏览器里，由浏览器直接发给模型接口（接口须允许本站跨域）。以后可以在 ⚙ 模型设置里修改。',
+      guideHint: 'Key 只保存在这个浏览器里，由浏览器直接发给模型接口（接口须允许本站跨域）。以后可以在右上角的「模型设置」里修改。',
     },
     historyNote: '只存在本浏览器，保留 30 天 / 最近 50 个',
     clearHistory: () => store.clear(),
@@ -140,10 +141,18 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
     pagesEl.replaceChildren(...(pages.length ? pages.map(pageCard) : [h('p', { class: 'hint', textContent: panelMode ? '正在连接所在页面…' : '还没有连接业务页。在上方填地址，嵌入或用弹窗打开。' })]));
     status.textContent = pages.length ? `${pages.length} 个页面在线` : '无页面';
     // MindWire 浮层嵌着我们：标题栏给一个「收起」，由页面收起面板
-    const shell = pages.some((p) => p.channel === 'parent' && p.info.shell);
-    collapse.hidden = !shell;
-    document.body.classList.toggle('shell', shell);
+    const host = pages.find((p) => p.channel === 'parent' && p.info.shell);
+    collapse.hidden = !host;
+    document.body.classList.toggle('shell', !!host);
+    // 嵌着我们的业务页定的主题、场景胶囊（来自另一个 origin，再校验一遍）；没变就不重画
+    const look = JSON.stringify([host?.info.theme ?? {}, host?.info.scenes ?? []]);
+    if (look !== lastLook) {
+      lastLook = look;
+      chat.setTheme(cleanTheme(host?.info.theme));
+      chat.setScenes(cleanScenes(host?.info.scenes));
+    }
   }
+  let lastLook = '';
   function pageCard(page: PageConn) {
     const select = h('select', {}, ...(page.tools?.tools ?? []).map((t) => h('option', { value: t.name, textContent: t.title ? `${t.name} · ${t.title}` : t.name })));
     const args = h('textarea', { rows: 3, spellcheck: false, value: '{"action": ""}' });
@@ -169,6 +178,28 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
   // 新上线的页面先拉一次技能，列表里才看得到
   hub.addEventListener('change', () => { for (const p of hub.list()) if (!p.tools) void hub.listTools(p.key).catch(() => {}); });
   collapse.onclick = () => hub.notifyParent({ type: 'panel', action: 'close' });
+  // 嵌在 MindWire 浮层里时，标题栏就是面板的拖动把手：按下交给页面接管移动，双击恢复默认位置
+  const head = chat.root.querySelector<HTMLElement>('.mw-head')!;
+  // 按下后捕获指针：鼠标移出 iframe 也照样收到移动，逐次转给页面（屏幕坐标）
+  head.addEventListener('pointerdown', (down) => {
+    if (!document.body.classList.contains('shell') || down.button !== 0 || (down.target as Element).closest('button,input,select,textarea,a')) return;
+    down.preventDefault();
+    head.setPointerCapture(down.pointerId);
+    const send = (phase: 'start' | 'move' | 'end', e: PointerEvent) => hub.notifyParent({ type: 'panel', action: 'drag', phase, x: e.screenX, y: e.screenY });
+    send('start', down);
+    const move = (e: PointerEvent) => send('move', e);
+    const up = (e: PointerEvent) => {
+      head.removeEventListener('pointermove', move); head.removeEventListener('pointerup', up); head.removeEventListener('pointercancel', up);
+      send('end', e);
+    };
+    head.addEventListener('pointermove', move);
+    head.addEventListener('pointerup', up);
+    head.addEventListener('pointercancel', up);
+  });
+  head.addEventListener('dblclick', (e) => {
+    if (!document.body.classList.contains('shell') || (e.target as Element).closest('button')) return;
+    hub.notifyParent({ type: 'panel', action: 'reset' });
+  });
 
   const url = $<HTMLInputElement>('url');
   url.value = config.defaultPage ?? '';

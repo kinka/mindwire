@@ -1,6 +1,15 @@
 // 面板样式，运行时注入一次。所有类名带 mw- 前缀；配色、字体走 CSS 变量，默认值放在 :where() 里（特异性 0），
 // 宿主在自己的样式里写 .mw-panel { --mw-accent: … } 就能覆盖。
 // 宿主页面要给停靠的面板让位，用 body.mw-docked / body.mw-left 和 --mw-panel-w。
+/** 深色配色：跟随系统（mw-auto）和宿主固定深色（mw-dark）共用 */
+const DARK = `
+  --mw-bg:#1b1f1a;--mw-fg:#e6e9e1;--mw-muted:#949b8f;--mw-line:#30362e;--mw-input-line:#3a4138;--mw-soft:#222721;--mw-code:#262b25;
+  --mw-accent:#a9c93a;--mw-accent-ink:#d6e6a0;--mw-accent-soft:#2a3320;--mw-accent-line:#46562a;
+  --mw-user-bg:#39432f;--mw-user-fg:#f2f5ec;--mw-primary-bg:#a9c93a;--mw-primary-fg:#151a12;--mw-launcher-fg:#d5f347;
+  --mw-danger:#e08a7c;--mw-danger-line:#6b3a33;--mw-warn:#d9b25a;--mw-warn-bg:#2d2817;--mw-warn-line:#5f5126;
+  --mw-shadow:0 18px 48px #0008;
+`;
+
 const CSS = String.raw`
 :where(.mw-panel,.mw-launcher){
   --mw-bg:#fff;--mw-fg:#20251f;--mw-muted:#81887d;--mw-line:#e3e6dc;--mw-input-line:#dfe3d9;--mw-soft:#fafbf7;--mw-code:#f4f5f0;
@@ -10,13 +19,10 @@ const CSS = String.raw`
   --mw-radius:0;--mw-font:inherit;--mw-mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
   --mw-shadow:0 18px 48px #1e281a2e,0 2px 6px #1e281a14;
 }
-@media (prefers-color-scheme:dark){:where(.mw-panel.mw-auto,.mw-launcher.mw-auto){
-  --mw-bg:#1b1f1a;--mw-fg:#e6e9e1;--mw-muted:#949b8f;--mw-line:#30362e;--mw-input-line:#3a4138;--mw-soft:#222721;--mw-code:#262b25;
-  --mw-accent:#a9c93a;--mw-accent-ink:#d6e6a0;--mw-accent-soft:#2a3320;--mw-accent-line:#46562a;
-  --mw-user-bg:#39432f;--mw-user-fg:#f2f5ec;--mw-primary-bg:#a9c93a;--mw-primary-fg:#151a12;--mw-launcher-fg:#d5f347;
-  --mw-danger:#e08a7c;--mw-danger-line:#6b3a33;--mw-warn:#d9b25a;--mw-warn-bg:#2d2817;--mw-warn-line:#5f5126;
-  --mw-shadow:0 18px 48px #0008;
-}}
+@media (prefers-color-scheme:dark){:where(.mw-panel.mw-auto,.mw-launcher.mw-auto){${DARK}}}
+/* 宿主固定深色（主题 colorScheme: dark） */
+:where(.mw-panel.mw-dark,.mw-launcher.mw-dark){${DARK}}
+.mw-panel.mw-dark{color-scheme:dark}
 .mw-panel{box-sizing:border-box;display:flex;flex-direction:column;background:var(--mw-bg);color:var(--mw-fg);font-family:var(--mw-font);font-size:14px;color-scheme:light}
 .mw-panel.mw-auto{color-scheme:light dark}
 .mw-panel *,.mw-panel *::before,.mw-panel *::after{box-sizing:border-box}
@@ -43,18 +49,28 @@ const CSS = String.raw`
 .mw-panel.mw-docked .mw-grip-w:hover,.mw-panel.mw-docked .mw-grip-e:hover{background:linear-gradient(90deg,transparent 4px,var(--mw-accent) 4px,var(--mw-accent) 6px,transparent 6px)}
 body.mw-snap-left::after,body.mw-snap-right::after{content:"";position:fixed;top:var(--mw-panel-top,0);bottom:0;width:var(--mw-panel-w,420px);background:#98b8261c;border:2px dashed #98b826;z-index:2147482999;pointer-events:none}
 body.mw-snap-left::after{left:0}body.mw-snap-right::after{right:0}
-.mw-launcher{position:fixed;right:20px;bottom:20px;z-index:2147483000;border:0;background:var(--mw-user-bg);color:var(--mw-launcher-fg);font:800 13px var(--mw-font,inherit);padding:12px 18px;border-radius:999px;box-shadow:0 10px 28px #1e281a40;cursor:pointer}
+.mw-launcher{position:fixed;right:20px;bottom:20px;z-index:2147483000;border:0;display:inline-flex;align-items:center;gap:8px;background:var(--mw-user-bg);color:var(--mw-launcher-fg);font:800 13px var(--mw-font,inherit);padding:12px 18px;border-radius:999px;box-shadow:0 10px 28px #1e281a40;cursor:pointer}
 .mw-launcher:hover{filter:brightness(1.15)}
+.mw-launcher .mw-mark svg{height:15px}
 
 /* 标题栏 */
-.mw-head{display:flex;justify-content:space-between;align-items:start;gap:8px;padding:12px 14px 10px;border-bottom:1px solid var(--mw-line)}
+.mw-head{position:relative;z-index:4;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 14px 10px;border-bottom:1px solid var(--mw-line)}
 .mw-head-title{min-width:0}
-.mw-head h2{font-size:15px;letter-spacing:-.03em;margin:0}
+.mw-head h2{display:flex;align-items:center;gap:9px;font-size:15px;letter-spacing:-.03em;margin:0}
+.mw-mark{display:inline-flex;flex:none}.mw-mark svg{height:20px;width:auto;display:block}
 .mw-eyebrow{font:10px var(--mw-mono);letter-spacing:.12em;color:var(--mw-muted);margin:0 0 6px}
-.mw-sync{font:10px var(--mw-mono);color:var(--mw-muted);margin:4px 0 0;min-height:1em}.mw-sync.failed{color:var(--mw-danger)}
-.mw-head-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:2px;max-width:260px}
+.mw-sync{font:10px var(--mw-mono);color:var(--mw-muted);margin:4px 0 0}.mw-sync:empty{display:none}.mw-sync.failed{color:var(--mw-danger)}
+.mw-head-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:2px;max-width:280px}
 .mw-actions-slot{display:contents}
-.mw-icon{border:0;background:transparent;color:var(--mw-muted);padding:5px;line-height:1;font-size:17px;border-radius:var(--mw-radius)}
+.mw-icon{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:0;background:transparent;color:var(--mw-muted);padding:0;line-height:1;font-size:17px;border-radius:var(--mw-icon-radius,8px);transition:background .15s,color .15s}
+.mw-icon svg{width:18px;height:18px;display:block}
+/* 图标提示：悬停或键盘聚焦稍等片刻浮出；配色取正文色反相，深浅主题都清楚 */
+.mw-icon[data-tip]{position:relative}
+.mw-icon[data-tip]::after{content:attr(data-tip);position:absolute;top:calc(100% + 6px);right:0;z-index:10;width:max-content;max-width:240px;padding:6px 9px;border-radius:6px;background:var(--mw-fg);color:var(--mw-bg);font:12px/1.5 var(--mw-font);font-weight:500;letter-spacing:0;text-align:left;white-space:pre-line;box-shadow:0 4px 14px #0000002e;pointer-events:none;opacity:0;transform:translateY(-3px);transition:opacity .12s,transform .12s}
+.mw-icon[data-tip]:hover::after,.mw-icon[data-tip]:focus-visible::after{opacity:1;transform:none;transition-delay:.25s}
+.mw-history .mw-icon[data-tip]::after{top:50%;right:calc(100% + 6px);transform:translate(3px,-50%)}
+.mw-history .mw-icon[data-tip]:hover::after,.mw-history .mw-icon[data-tip]:focus-visible::after{transform:translate(0,-50%)}
+.mw-icon[aria-expanded=true]{color:var(--mw-fg);background:var(--mw-accent-soft)}
 .mw-icon:hover:not(:disabled){color:var(--mw-fg);background:var(--mw-accent-soft)}
 .mw-btn{border:1px solid var(--mw-primary-bg);background:var(--mw-bg);padding:9px 15px;font-size:12px;font-weight:700;border-radius:var(--mw-radius);transition:background .15s}
 .mw-btn:hover:not(:disabled){background:var(--mw-soft)}
@@ -85,6 +101,9 @@ body.mw-snap-left::after{left:0}body.mw-snap-right::after{right:0}
 .mw-history li>span{flex:1;min-width:0;display:grid;gap:2px}
 .mw-history li strong{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mw-history li small{font:10px var(--mw-mono);color:var(--mw-muted)}
+.mw-history li .mw-icon{width:24px;height:24px}.mw-history li .mw-icon svg{width:14px;height:14px}
+.mw-scenes{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:1px}.mw-scenes::-webkit-scrollbar{display:none}.mw-scenes:empty{display:none}
+.mw-scenes .mw-chip{flex:none;white-space:nowrap;border-radius:var(--mw-chip-radius,999px)}
 .mw-history li.mw-empty,.mw-history li.mw-error{cursor:default;border-style:dashed}
 .mw-top:empty,.mw-bar:empty,.mw-compose-top:empty{display:none}
 .mw-top{padding:10px 14px;border-bottom:1px solid var(--mw-line)}

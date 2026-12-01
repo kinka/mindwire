@@ -15,7 +15,8 @@ HEAD = (147, 719)   # 起笔端点（像素）
 
 
 def svg(sx=0.62, s=1.25, wire=12, dot=19, rise=200, run=58, r=34, lean=26, head=None, drop=None, hrun=None, hgap=1.2,
-        bg='#08112A', ink='#FBF0DF', gold='#E2B877', tile=True, dx=0, dy=0):
+        bg='#08112A', ink='#FBF0DF', gold='#E2B877', tile=True, dx=0, dy=0, crop=None, pid=''):
+    """crop=留白：viewBox 裁到标记本身（不画底板，内联用）；pid：id 前缀，内联进别人页面时避免撞 id"""
     a, b = s * sx, s
     drop = rise if drop is None else drop
     hrun = run if hrun is None else hrun
@@ -49,11 +50,21 @@ def svg(sx=0.62, s=1.25, wire=12, dot=19, rise=200, run=58, r=34, lean=26, head=
             '<clipPath id="c" clipPathUnits="userSpaceOnUse"><rect x="862" y="560" width="200" height="260"/></clipPath>'
             '<clipPath id="ch" clipPathUnits="userSpaceOnUse"><rect x="120" y="640" width="72" height="130"/></clipPath>')
     over = f'<g fill="url(#g)" clip-path="url(#c)">{G}</g>' + (f'<g fill="url(#h)" clip-path="url(#ch)">{G}</g>' if head == 'wire' else '')
-    rect = f'<rect width="1024" height="1024" rx="228" fill="{bg}"/>' if tile else ''
+    rect = f'<rect width="1024" height="1024" rx="228" fill="{bg}"/>' if tile and crop is None else ''
     body = ''.join(f'<path d="{d(p)}" fill="none" stroke="{gold}" stroke-width="{wire}" stroke-linecap="round" stroke-linejoin="round"/>\n' for p in paths)
     body += ''.join(f'<circle cx="{cx+ox:.1f}" cy="{cy+oy:.1f}" r="{dot}" fill="{gold}"/>\n' for cx, cy in dots)
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">\n<defs>{defs}</defs>\n{rect}\n'
-            f'<g transform="matrix({a},0,0,{b},{ox:.1f},{oy:.1f})"><g fill="{ink}">{G}</g>{over}</g>\n{body}</svg>\n')
+    vb = '0 0 1024 1024' if crop is None else f'{x0+ox-crop:.0f} {y0+oy-crop:.0f} {x1-x0+2*crop:.0f} {y1-y0+2*crop:.0f}'
+    out = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vb}">\n<defs>{defs}</defs>\n{rect}\n'
+           f'<g transform="matrix({a},0,0,{b},{ox:.1f},{oy:.1f})"><g fill="{ink}">{G}</g>{over}</g>\n{body}</svg>\n')
+    return re.sub(r'(id="|url\(#)(\w+)', rf'\1{pid}\2', out) if pid else out
+
+
+def mark(path):
+    """面板、悬浮按钮内联用的标记（TS 模块）：m 跟随 currentColor，金线固定中金色，两种底色上都看得清"""
+    s = svg(**FINAL, ink='currentColor', gold='#C9973F', crop=12, pid='mwmark-')
+    s = re.sub(r'\s*\n\s*', ' ', s).replace('<svg ', '<svg aria-hidden="true" focusable="false" ').strip()
+    open(path, 'w').write('// MindWire 标记（由 design/icon/gen.py 生成，勿手改）：m 跟随 currentColor\n'
+                          f'export const MARK_SVG = {json.dumps(s, ensure_ascii=False)};\n')
 
 
 FINAL = dict(head='dot', hgap=1.0)   # 定稿 dot-b
@@ -95,6 +106,7 @@ def final():
     assets = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../packages/mindwire/assets')
     os.makedirs(assets, exist_ok=True)
     shutil.copy('favicon.svg', os.path.join(assets, 'icon.svg'))
+    mark(os.path.join(assets, '../src/core/brand.ts'))
     shutil.copy('png/mindwire-icon-180.png', os.path.join(assets, 'icon-180.png'))
     print('ok')
 

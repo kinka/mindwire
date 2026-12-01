@@ -31,7 +31,7 @@ export type ExposeOptions = {
 export type ExposedPage = {
   info: PageInfo;
   /** SPA 换页：更新页面身份并重新通告（instance 不变，在途调用不受影响）。 */
-  update(patch: Partial<Pick<PageInfo, 'bizId' | 'pageKind' | 'displayName' | 'pageId'>>): void;
+  update(patch: Partial<Pick<PageInfo, 'bizId' | 'pageKind' | 'displayName' | 'pageId' | 'theme' | 'scenes'>>): void;
   stop(): void;
   peers(): number;
 };
@@ -167,7 +167,7 @@ export function exposePage(options: ExposeOptions): ExposedPage {
     peers: () => peers.size,
     update(patch) {
       for (const [k, v] of Object.entries(patch)) {
-        if (v === undefined || v === null || v === '') delete (info as Record<string, unknown>)[k];
+        if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) delete (info as Record<string, unknown>)[k];
         else (info as Record<string, unknown>)[k] = v;
       }
       document.documentElement.dataset.mindwireBiz = info.bizId;

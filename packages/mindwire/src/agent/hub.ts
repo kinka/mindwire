@@ -113,7 +113,7 @@ export class PageHub extends EventTarget {
   }
 
   /** 嵌着本智能体的页面（parent 通道、讲 mindwire/1）：发运行状态、请它收起面板。 */
-  notifyParent(message: { type: 'state'; state: AgentState } | { type: 'panel'; action: 'close' }) {
+  notifyParent(message: { type: 'state'; state: AgentState } | { type: 'panel'; action: 'close' | 'reset' } | { type: 'panel'; action: 'drag'; phase: 'start' | 'move' | 'end'; x: number; y: number }) {
     for (const page of this.list()) {
       if (page.channel !== 'parent' || page.driver) continue;
       try { page.window.postMessage({ mw: PROTOCOL, ...message } satisfies Message, page.origin); } catch { /* 父页已卸载 */ }

@@ -10,6 +10,7 @@
 import { exposePage, type ExposedPage } from './expose.ts';
 import { composeMessage, createPanel, type Panel, type PanelOptions } from './panel.ts';
 import type { DomainDefinition, SkillDefinition } from '../core/skills.ts';
+import { cleanScenes, cleanTheme, type Scene, type ScenePlacement, type Theme } from '../core/theme.ts';
 import type { AgentState, Executor, PageInfo } from '../core/wire.ts';
 
 export type InitOptions = {
@@ -31,6 +32,12 @@ export type InitOptions = {
   pageId?: string;
   /** 浮层设置；false 表示不挂浮层，只挂协议（由业务自己嵌智能体，或智能体用 iframe / 弹窗打开本页）。 */
   panel?: PanelOptions | false;
+  /** 主题：配色、圆角、字体、悬浮按钮、追加 CSS，让面板贴合业务风格。之后可用 setTheme 换。 */
+  theme?: Theme;
+  /** 场景胶囊：常用问题，点了填进输入框（send: true 直接发送）。之后可用 setScenes 换。 */
+  scenes?: Scene[];
+  /** 胶囊显示在哪，默认 panel：面板里；page：面板收起时悬浮按钮旁；both：两处 */
+  scenePlacement?: ScenePlacement;
   log?: (line: string) => void;
 };
 
@@ -46,6 +53,10 @@ export type MindWirePage = {
   sendInput(text: string, options?: { timeoutMs?: number }): Promise<boolean>;
   /** SPA 换页。pageId 变了会换会话（重载面板）。 */
   setContext(context: { bizId?: string; pageId?: string | null; pageKind?: string; displayName?: string }): void;
+  /** 换主题（整套替换）。 */
+  setTheme(theme: Theme): void;
+  /** 换场景胶囊（整套替换，传空数组清掉）；placement 不传沿用上次。 */
+  setScenes(scenes: Scene[], options?: { placement?: ScenePlacement }): void;
   /** 智能体运行状态（悬浮按钮表情用的同一份）。 */
   onState(listener: (state: AgentState) => void): () => void;
   destroy(): void;
@@ -84,8 +95,19 @@ export function init(options: InitOptions): MindWirePage {
     // 跳转前收起面板（程序性，不改开合状态）：新页面会自动重新展开
     onAfterReply: (result) => { if (result.collapsePanel ?? !!result.afterReply) panel?.collapse(); },
   });
+  // 主题、胶囊：面板里那份随 PageInfo 通告给智能体；悬浮按钮、页面上的胶囊由外壳自己画
+  let theme = cleanTheme(options.theme);
+  let scenes = cleanScenes(options.scenes);
+  let placement: ScenePlacement = options.scenePlacement ?? 'panel';
+  const inPanel = () => placement !== 'page', onPage = () => placement !== 'panel';
+  const paintShell = () => {
+    panel?.setTheme(theme);
+    panel?.setScenes(onPage() ? scenes : [], (scene) => void compose(scene.prompt, scene.send === true));
+  };
+  if (Object.keys(theme).length || scenes.length) wire.update({ theme, scenes: inPanel() ? scenes : [] });
+
   if (options.panel !== false) {
-    const start = () => { panel = createPanel(options.bizId, src, agentUrl.origin, options.panel || {}); };
+    const start = () => { panel = createPanel(options.bizId, src, agentUrl.origin, options.panel || {}); paintShell(); };
     if (document.body) start(); else document.addEventListener('DOMContentLoaded', start, { once: true });
   }
   const onState = (event: MessageEvent) => {
@@ -123,6 +145,17 @@ export function init(options: InitOptions): MindWirePage {
       });
       // 换页即换会话：智能体启动时按 pageId 找会话，最简单可靠的做法是重载面板
       if (nextPageId !== pageId) { pageId = nextPageId; panel?.reload(); }
+    },
+    setTheme(next) {
+      theme = cleanTheme(next);
+      wire.update({ theme });
+      paintShell();
+    },
+    setScenes(next, o) {
+      scenes = cleanScenes(next);
+      if (o?.placement) placement = o.placement;
+      wire.update({ scenes: inPanel() ? scenes : [] });
+      paintShell();
     },
     onState(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     destroy() { window.removeEventListener('message', onState); wire.stop(); panel?.destroy(); panel = null; mounted = null; },

@@ -12,9 +12,12 @@ import type { Settings } from '../agent/model.ts';
 import { lastOffers, OFFER_TOOL, offersOf, type Offer } from '../agent/offers.ts';
 import type { AgentRuntime, Loaded, RunResult, RuntimeEvent } from '../agent/runtime.ts';
 import type { Session, SessionSummary } from '../agent/store.ts';
+import { tokenDecls, type Scene, type Theme } from '../core/theme.ts';
 import type { ConfirmSpec } from '../core/wire.ts';
+import { MARK_SVG } from '../core/brand.ts';
 import { h } from './dom.ts';
 import { floating, type FloatOptions } from './float.ts';
+import { ICONS, type IconName } from './icons.ts';
 import { renderMeter, tokens, type MeterNotes } from './meter.ts';
 import { rich } from './rich.ts';
 import { SettingsUI, type SettingsUIOptions } from './settings.ts';
@@ -28,6 +31,8 @@ export type ChatPanelOptions<S extends Settings> = {
   /** 标题栏 */
   title?: string;
   eyebrow?: string;
+  /** 标题前的 MindWire 标记，默认显示 */
+  brand?: boolean;
   /**
    * fill：铺满 container（独立页面、iframe 里的面板）；
    * float：固定在页面上，可停靠到左右两侧或悬浮拖动，收起后留一个启动按钮。
@@ -125,6 +130,7 @@ export class ChatPanel<S extends Settings = Settings> {
   private unseen = false;
   private lastTop = 0;
   private jump: HTMLButtonElement;
+  private scenes$: HTMLElement;
 
   constructor(options: ChatPanelOptions<S>) {
     injectStyle();
@@ -134,17 +140,20 @@ export class ChatPanel<S extends Settings = Settings> {
     const float = options.layout?.mode === 'float' ? options.layout : null;
 
     // ---------- 骨架 ----------
-    const icon = (text: string, title: string) => h('button', { type: 'button', class: 'mw-icon', textContent: text, title, 'aria-label': title });
-    this.historyToggle = icon('☰', '历史对话'); this.historyToggle.setAttribute('aria-expanded', 'false');
-    this.compact$ = h('button', { type: 'button', class: 'mw-btn mw-small', textContent: '整理上下文', title: '调用当前模型整理摘要，另存新会话，原会话保留' });
-    const fresh = icon('＋', '新对话');
-    const gear = icon('⚙', '模型设置');
+    // 提示用 data-tip（样式化的气泡，见 style.ts），第一行同时作无障碍名称
+    const icon = (name: IconName, tip: string) => h('button', { type: 'button', class: 'mw-icon', innerHTML: ICONS[name], 'data-tip': tip, 'aria-label': tip.split('\n')[0] });
+    this.historyToggle = icon('history', '历史对话'); this.historyToggle.setAttribute('aria-expanded', 'false');
+    this.compact$ = icon('compact', '整理上下文\n调用当前模型整理摘要，另存为新会话，原会话保留');
+    const fresh = icon('compose', '新对话');
+    const gear = icon('settings', '模型设置');
     const actions = h('span', { class: 'mw-actions-slot' });
-    const dock = float ? icon('⇥', '停靠') : null;
-    const close = float ? icon('–', '收起') : null;
+    const dock = float ? icon('dockRight', '停靠') : null;
+    const close = float ? icon('minimize', '收起') : null;
     this.sync = h('p', { class: 'mw-sync' });
+    const brand = options.brand === false ? [] : [h('span', { class: 'mw-mark', innerHTML: MARK_SVG })];
     const head = h('div', { class: 'mw-head' },
-      h('div', { class: 'mw-head-title' }, ...(options.eyebrow ? [h('p', { class: 'mw-eyebrow', textContent: options.eyebrow })] : []), h('h2', { textContent: options.title ?? 'MindWire' }), this.sync),
+      h('div', { class: 'mw-head-title' }, ...(options.eyebrow ? [h('p', { class: 'mw-eyebrow', textContent: options.eyebrow })] : []),
+        h('h2', {}, ...brand, h('span', { textContent: options.title ?? 'MindWire' })), this.sync),
       h('div', { class: 'mw-head-actions' }, actions, this.historyToggle, this.compact$, fresh, gear, ...(dock ? [dock] : []), ...(close ? [close] : [])));
 
     this.historyList = h('ul');
@@ -171,7 +180,8 @@ export class ChatPanel<S extends Settings = Settings> {
     this.stop$ = h('button', { type: 'button', class: 'mw-btn', textContent: '停止', hidden: true });
     this.send$ = h('button', { type: 'submit', class: 'mw-btn mw-primary', textContent: '发送' });
     this.jump = h('button', { type: 'button', class: 'mw-jump', title: '回到最新', hidden: true }, h('span', { class: 'mw-dots' }, h('i'), h('i'), h('i')), h('span'));
-    const compose = h('form', { class: 'mw-compose' }, this.jump, composeTop, this.meter$, this.input,
+    this.scenes$ = h('div', { class: 'mw-scenes', role: 'toolbar', 'aria-label': '常用场景' });
+    const compose = h('form', { class: 'mw-compose' }, this.jump, this.scenes$, composeTop, this.meter$, this.input,
       h('div', { class: 'mw-row' }, tools, this.status, this.stop$, this.send$));
     this.pending = h('div', { class: 'mw-pending', role: 'status' }, h('span', { class: 'mw-dots' }, h('i'), h('i'), h('i')), h('span'));
 
@@ -183,13 +193,15 @@ export class ChatPanel<S extends Settings = Settings> {
 
     // ---------- 悬浮 / 停靠 ----------
     if (float) {
-      this.launcher = h('button', { type: 'button', class: 'mw-launcher' + (options.colorScheme === 'light' ? '' : ' mw-auto'), textContent: float.launcher ?? '✦ 智能体', title: '打开' });
+      this.launcher = h('button', { type: 'button', class: 'mw-launcher' + (options.colorScheme === 'light' ? '' : ' mw-auto'), title: '打开' },
+        ...(float.launcher ? [float.launcher] : [h('span', { class: 'mw-mark', innerHTML: MARK_SVG }), '智能体']));
       document.body.append(this.launcher);
       this.view = floating(this.root, head, ({ open, docked, x, w }) => {
         this.launcher!.hidden = open;
         const side = x + w / 2 < innerWidth / 2 ? 'left' : 'right';
-        dock!.textContent = docked ? '⧉' : side === 'left' ? '⇤' : '⇥';
-        dock!.title = docked ? '改为悬浮（也可以直接拖动标题栏）' : `停靠到${side === 'left' ? '左' : '右'}侧（也可以把面板拖到屏幕边缘）`;
+        dock!.innerHTML = ICONS[docked ? 'float' : side === 'left' ? 'dockLeft' : 'dockRight'];
+        const tip = docked ? '改为悬浮\n也可以直接拖动标题栏' : `停靠到${side === 'left' ? '左' : '右'}侧\n也可以把面板拖到屏幕边缘`;
+        dock!.dataset.tip = tip; dock!.setAttribute('aria-label', tip.split('\n')[0]!);
         float.onOpen?.(open);
       }, float);
       this.launcher.onclick = () => this.open(true);
@@ -260,6 +272,41 @@ export class ChatPanel<S extends Settings = Settings> {
   compose(text: string, send = false) {
     this.input.value = text; this.input.focus(); this.input.setSelectionRange(text.length, text.length);
     if (send && !this.runtime.busy) void this.send(text).then((ok) => { if (ok && this.input.value === text) this.input.value = ''; });
+  }
+
+  /**
+   * 主题（宿主的业务风格）：token 写成 --mw-* 变量，深色 token 跟着配色方案走，再追加宿主的 CSS。
+   * 传进来之前须已校验（cleanTheme）。整套替换，传 {} 恢复默认。
+   */
+  setTheme(theme: Theme) {
+    const doc = this.root.ownerDocument;
+    let style = doc.getElementById('mw-theme') as HTMLStyleElement | null;
+    if (!style) { style = doc.createElement('style'); style.id = 'mw-theme'; doc.head.append(style); }
+    const scheme = theme.colorScheme ?? (this.o.colorScheme === 'light' ? 'light' : 'auto');
+    for (const el of [this.root, this.launcher]) {
+      el?.classList.toggle('mw-auto', scheme === 'auto');
+      el?.classList.toggle('mw-dark', scheme === 'dark');
+    }
+    const sel = '.mw-panel,.mw-launcher';
+    const dark = tokenDecls(theme.dark);
+    style.textContent = [
+      theme.tokens ? `${sel}{${tokenDecls(theme.tokens)}}` : '',
+      dark && scheme === 'auto' ? `@media (prefers-color-scheme:dark){.mw-panel.mw-auto,.mw-launcher.mw-auto{${dark}}}` : '',
+      dark && scheme === 'dark' ? `${sel}{${dark}}` : '',
+      theme.css ?? '',
+    ].join('\n');
+  }
+
+  /** 场景胶囊：输入框上方一排，点了填入（send 为真直接发送）。传空数组清掉。 */
+  setScenes(scenes: Scene[]) {
+    this.scenes$.replaceChildren(...scenes.map((scene) => {
+      const button = h('button', { type: 'button', class: 'mw-chip', textContent: scene.label, title: scene.title ?? scene.prompt });
+      button.onclick = () => {
+        if (!scene.send) { this.compose(scene.prompt); return; }
+        if (!this.guard()) void this.send(scene.prompt);
+      };
+      return button;
+    }));
   }
 
   /** 正在运行、整理或载入：提示一句并返回 true。 */
@@ -632,7 +679,7 @@ export class ChatPanel<S extends Settings = Settings> {
     catch (e) { this.historyList.replaceChildren(h('li', { class: 'mw-error', textContent: `读取历史失败：${(e as Error).message}` })); return; }
     if (!list.length) { this.historyList.replaceChildren(h('li', { class: 'mw-empty', textContent: '还没有保存的对话。发出第一条消息后会自动保存。' })); return; }
     this.historyList.replaceChildren(...list.map((s) => {
-      const remove = h('button', { type: 'button', class: 'mw-icon', textContent: '×', title: '删除这段对话' });
+      const remove = h('button', { type: 'button', class: 'mw-icon', innerHTML: ICONS.close, 'data-tip': '删除这段对话', 'aria-label': '删除这段对话' });
       remove.onclick = async (e) => {
         e.stopPropagation();
         if (this.guard() || !await this.ask(`删除对话「${s.title}」？删除后无法恢复。`)) return;
