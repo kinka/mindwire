@@ -52,6 +52,8 @@ export type ConsoleConfig = {
   agents?: string[];
   /** 地址上没有 ?agent= 时用哪个，默认 default */
   defaultAgent?: string;
+  /** 部署方建议的模型接口：没保存过设置的用户以它为默认值（key 仍由用户填） */
+  llm?: { baseUrl?: string; api?: models.ApiKind; model?: string };
 };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -73,7 +75,10 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
   document.body.classList.toggle('panel', panelMode);
   document.title = profile.name;
 
-  let settings = models.load();
+  // 部署方给的模型接口作默认值；用户保存过的设置优先
+  const llm = Object.fromEntries(Object.entries(config.llm ?? {}).filter(([, v]) => v)) as Partial<models.Settings>;
+  const saved = models.settingsStore({ key: 'mindwire.settings', secrets: { apiKey: 'mindwire.key' }, defaults: { ...models.defaults, ...llm } });
+  let settings = saved.load();
   let plugins: PluginInstance[] = [];
   let chat: ChatPanel;
   const setState = (state: AgentState) => { for (const p of plugins) p.state?.(state); hub.notifyParent({ type: 'state', state }); };
@@ -99,7 +104,8 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
     placeholder: profile.placeholder,
     settings: {
       get: () => settings,
-      set: (s) => { settings = s; models.store(s); },
+      set: (s) => { settings = s; saved.store(s); },
+      baseUrlDefault: llm.baseUrl,
       guideHint: 'Key 只保存在这个浏览器里，由浏览器直接发给模型接口（接口须允许本站跨域）。以后可以在 ⚙ 模型设置里修改。',
     },
     historyNote: '只存在本浏览器，保留 30 天 / 最近 50 个',
