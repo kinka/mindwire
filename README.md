@@ -29,7 +29,7 @@
 ## 仓库结构
 
 ```text
-packages/mindwire/        @kinka/mindwire：技能规范（core）、页面 SDK、浏览器智能体运行时与控制台
+packages/mindwire/        @kinka/mindwire：技能规范（core）、页面 SDK、浏览器智能体运行时、对话面板与控制台
 packages/pagewire/        @kinka/pagewire：浏览器 connector，把页面技能接到 MCP 中继
 packages/pagewire-relay/  @kinka/pagewire-relay：MCP 中继服务（独立运行：pagewire-relay --port 8010）
 examples/tickets/         演示业务「工单台」+ 本地两 origin 的 dev 服务
@@ -42,8 +42,9 @@ examples/tickets/         演示业务「工单台」+ 本地两 origin 的 dev 
 | `@kinka/mindwire/core` | 协议 `mindwire/1`、技能规范、执行器、审批、outcome | 无 |
 | `@kinka/mindwire/page` | 业务页 SDK：`init`、`exposePage`、浮层面板；另有打好的 `dist/page-sdk.js` | 无 |
 | `@kinka/mindwire/agent` | 连页面：`PageHub`、`pageTools`（技能 → 模型工具）、`defineAgent` | pi 的类型 |
-| `@kinka/mindwire/runtime` | 智能体运行时：`AgentRuntime`、模型直连、会话持久化、跳转续跑 | `@earendil-works/pi-agent-core`、`pi-ai`（peer） |
-| `@kinka/mindwire/console` | 现成的智能体页面（控制台 / 浮层面板），支持插件 | 同上 |
+| `@kinka/mindwire/runtime` | 智能体运行时 `AgentRuntime`：模型直连（Anthropic Messages / OpenAI Responses / Chat Completions，或经宿主同源转发）、会话持久化（存储可替换）、跳转续跑、运行中补充消息、失败重试、上下文精简与整理摘要、输出超限止损、下一步按钮 | `@earendil-works/pi-agent-core`、`pi-ai`（peer） |
+| `@kinka/mindwire/chat` | 通用对话面板 `ChatPanel`（接在 AgentRuntime 上）：模型设置与首次引导、审批卡、历史、用量条，宿主用选项、钩子和插槽扩展 | 同上 |
+| `@kinka/mindwire/console` | 现成的智能体页面（控制台 / 浮层面板），基于 `chat`，支持插件 | 同上 |
 | `@kinka/mindwire/build` | 构建 `page-sdk.js`、`console.js`、`console.html` | Bun |
 | `mindwire-serve`（bin） | 部署用的静态服务 | Bun |
 
@@ -114,7 +115,11 @@ mindwire-serve --public-origin https://agents.example.com --base /mindwire \
   --dist ./dist --allow-origin https://crm.example.com --agents default,crm [--mount /demo/=./demo]
 ```
 
-`--llm-url` / `--llm-api` / `--llm-model` 给出建议的模型接口（例如同源的模型网关），写进 `config.js` 的 `llm`，作为没保存过设置的用户的默认值；key 由用户自己填，存在浏览器里。接口认浏览器登录态时（例如同源网关看 Cookie）再加 `--llm-login`：Key 可不填，不填时请求不带鉴权头、带上 Cookie。
+模型接口的默认值（用户没保存过设置时用，之后以用户自己的设置为准）：
+
+- `--llm-url` / `--llm-api` / `--llm-model`：建议的接口地址、协议、模型名，写进 `config.js` 的 `llm`；自己写控制台入口时直接给 `startConsole({ ..., llm: { baseUrl, api, model, loginAuth } })`。
+- `--llm-login`（`loginAuth`）：接口认浏览器登录态（例如同源网关看 Cookie）。Key 可不填；不填时请求去掉鉴权头，只在同源时带 Cookie（跨站的 Cookie 这类网关本来也不认）。
+- 接口地址误填成完整请求路径（`…/v1/messages`、`…/v1/responses`、`…/v1/chat/completions`）时会自动去掉；网关没有 `/v1/models` 时「获取列表」会失败，手填模型名即可。
 
 ## PageWire：给远端智能体用
 
