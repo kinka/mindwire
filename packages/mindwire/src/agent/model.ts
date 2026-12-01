@@ -90,8 +90,12 @@ export function parseHeaders(text: string): Record<string, string> {
 
 /** SDK 拼路径的根地址：Anthropic 再加 /v1/messages，OpenAI 再加 /chat/completions 或 /responses。 */
 export function endpoint(s: Settings, relayUrl?: string): string {
-  const root = (s.relay ? relayUrl ?? defaultRelay() : s.baseUrl).replace(/\/+$/, '');
-  return s.api !== 'anthropic-messages' && !/\/v\d+$/.test(root) ? root + '/v1' : root;
+  // 常见误填：把完整的请求路径（…/v1/messages、…/v1/responses、…/v1/chat/completions）当成接口地址；
+  // Anthropic 的根地址不带 /v1（SDK 自己加）。
+  const root = (s.relay ? relayUrl ?? defaultRelay() : s.baseUrl).trim().replace(/\/+$/, '')
+    .replace(/\/(messages|responses|chat\/completions|models)$/, '').replace(/\/+$/, '');
+  if (s.api === 'anthropic-messages') return root.replace(/\/v1$/, '');
+  return /\/v\d+$/.test(root) ? root : root + '/v1';
 }
 
 /** 设置里还缺什么；空数组表示能用。relay=false 时 relay 选项不可用（宿主没有转发）也会提示。 */
@@ -153,7 +157,11 @@ export async function listModels(s: Settings, signal?: AbortSignal, relayUrl?: s
     response = await fetch(root + '/v1/models', { headers: { 'x-api-key': key }, signal });
     if (!response.ok) response = await fetch(root + '/v1/models', { headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, signal });
   } else response = await fetch(root + '/v1/models', { headers: { authorization: `Bearer ${key}` }, signal });
-  if (!response.ok) throw new Error(`获取模型列表失败（${response.status}）`);
+  if (!response.ok) {
+    // 不少网关（例如只转发对话请求的）没有 /v1/models：不影响使用，手填模型名即可
+    const hint = [401, 403, 404, 405, 501].includes(response.status) ? '。这个接口可能不提供模型列表，可以直接填写模型名' + (response.status === 401 || response.status === 403 ? '（Key 不对也会这样）' : '') : '';
+    throw new Error(`获取模型列表失败（${response.status}）${hint}`);
+  }
   const body = await response.json();
   return (body.data ?? body.models ?? []).map((m: { id?: string; name?: string }) => m.id ?? m.name).filter(Boolean).sort();
 }
