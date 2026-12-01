@@ -5,8 +5,9 @@ Browser-native page skills for AI agents. A business page exposes skills with on
 - `@kinka/mindwire/core` — protocol `mindwire/1`, skill spec, executor, approvals, outcomes (zero deps)
 - `@kinka/mindwire/page` — page SDK (`init`, `exposePage`, floating panel); `dist/page-sdk.js` for plain `<script>`
 - `@kinka/mindwire/agent` — `PageHub`, `pageTools`, `defineAgent`
-- `@kinka/mindwire/runtime` — `AgentRuntime` (peer: `@earendil-works/pi-agent-core`, `pi-ai`)
-- `@kinka/mindwire/console` — ready-made agent page with plugins
+- `@kinka/mindwire/runtime` — `AgentRuntime`: direct model calls, persisted sessions, resume across navigation, steering, retries, context trimming and compaction (peer: `@earendil-works/pi-agent-core`, `pi-ai`)
+- `@kinka/mindwire/chat` — `ChatPanel`, a generic chat UI on `AgentRuntime` (settings and onboarding, approvals, history, usage meter)
+- `@kinka/mindwire/console` — ready-made agent page built on `chat`, with plugins; deployment-suggested model endpoint, optional login (cookie) auth
 - `mindwire-serve` — static server for a deployment
 
 Docs (Chinese): https://github.com/kinka/mindwire
