@@ -1,3 +1,5 @@
+<img src="design/icon/mindwire-icon.svg" width="96" alt="MindWire">
+
 # MindWire
 
 让智能体直接调用业务网页的能力。
