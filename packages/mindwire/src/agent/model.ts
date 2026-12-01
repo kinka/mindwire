@@ -24,6 +24,8 @@ export type Settings = {
   vision: boolean;
   contextWindow: number;
   maxTokens: number;
+  /** 接口认浏览器登录态（例如同源网关的 Cookie）：Key 可不填，不填时请求不带鉴权头、带上 Cookie */
+  loginAuth?: boolean;
 };
 
 export const defaults: Settings = {
@@ -96,7 +98,7 @@ export function endpoint(s: Settings, relayUrl?: string): string {
 export function problems(s: Settings, options: { relayAvailable?: boolean } = {}): string[] {
   const out: string[] = [];
   if (!s.model.trim()) out.push('请填写模型名');
-  if (!s.apiKey.trim()) out.push('请填写 API Key');
+  if (!s.apiKey.trim() && !s.loginAuth) out.push('请填写 API Key');
   if (s.relay && options.relayAvailable === false) out.push('当前部署没有同源转发，请填写接口地址直连');
   else if (!s.relay) {
     if (!/^https?:\/\//.test(s.baseUrl)) out.push('请填写以 http(s):// 开头的接口地址');
@@ -119,10 +121,24 @@ type StreamApi = ReturnType<typeof anthropicMessagesApi>;
 let apis: Record<ApiKind, StreamApi> | null = null;
 const api = (kind: ApiKind) => (apis ??= { 'anthropic-messages': anthropicMessagesApi(), 'openai-completions': openAICompletionsApi(), 'openai-responses': openAIResponsesApi() } as Record<ApiKind, StreamApi>)[kind];
 export const MAX_RETRIES = 2;
+
+/** 用登录态：Key 留空且接口认登录态时，请求不带鉴权头（带了网关就不再看 Cookie）。
+ *  Cookie 只在同源时带（same-origin）：跨站带 Cookie 要求接口 CORS 允许凭据，而这类网关通常只认同源 Cookie。 */
+export const usesLogin = (s: Settings) => !!s.loginAuth && !s.apiKey.trim();
+export const loginFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+  headers.delete('x-api-key'); headers.delete('authorization');
+  return fetch(input, { ...init, headers, credentials: 'same-origin' });
+};
+
 export function streamFn(current: () => Settings) {
-  return (m: Model<Api>, context: Context, options?: SimpleStreamOptions) =>
+  return (m: Model<Api>, context: Context, options?: SimpleStreamOptions) => {
+    const s = current();
+    // SDK 没有 key 会直接报错，给个占位值，再由 loginFetch 把它对应的鉴权头去掉
+    const auth = usesLogin(s) ? { apiKey: 'login', fetch: loginFetch as typeof fetch } : { apiKey: s.apiKey.trim() };
     // 连接错误、408/409/429、5xx 在开始流式返回前按退避重试；调用方可传 0。
-    api(m.api as ApiKind).streamSimple(m, context, { maxRetries: MAX_RETRIES, ...options, apiKey: current().apiKey.trim() });
+    return api(m.api as ApiKind).streamSimple(m, context, { maxRetries: MAX_RETRIES, ...options, ...auth });
+  };
 }
 
 /** 网关 /v1/models 里的模型 id，给选择框用。尽力而为：很多网关不提供。 */
@@ -130,7 +146,8 @@ export async function listModels(s: Settings, signal?: AbortSignal, relayUrl?: s
   const root = endpoint(s, relayUrl).replace(/\/v\d+$/, '');
   const key = s.apiKey.trim();
   let response: Response;
-  if (s.api === 'anthropic-messages') {
+  if (usesLogin(s)) response = await fetch(root + '/v1/models', { credentials: 'same-origin', signal });
+  else if (s.api === 'anthropic-messages') {
     // 有的网关见到 anthropic-version 会回 Anthropic 形状的列表并改写非 Claude 的 id（反转加前缀），发回去就不认了。
     // 先不带它问；官方接口要求带，失败再补上。
     response = await fetch(root + '/v1/models', { headers: { 'x-api-key': key }, signal });

@@ -52,8 +52,8 @@ export type ConsoleConfig = {
   agents?: string[];
   /** 地址上没有 ?agent= 时用哪个，默认 default */
   defaultAgent?: string;
-  /** 部署方建议的模型接口：没保存过设置的用户以它为默认值（key 仍由用户填） */
-  llm?: { baseUrl?: string; api?: models.ApiKind; model?: string };
+  /** 部署方建议的模型接口：没保存过设置的用户以它为默认值。loginAuth：接口认登录态（同源网关的 Cookie），Key 可不填 */
+  llm?: { baseUrl?: string; api?: models.ApiKind; model?: string; loginAuth?: boolean };
 };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;

@@ -114,7 +114,7 @@ mindwire-serve --public-origin https://agents.example.com --base /mindwire \
   --dist ./dist --allow-origin https://crm.example.com --agents default,crm [--mount /demo/=./demo]
 ```
 
-`--llm-url` / `--llm-api` / `--llm-model` 给出建议的模型接口（例如同源的模型网关），写进 `config.js` 的 `llm`，作为没保存过设置的用户的默认值；key 仍由用户自己填，存在浏览器里。
+`--llm-url` / `--llm-api` / `--llm-model` 给出建议的模型接口（例如同源的模型网关），写进 `config.js` 的 `llm`，作为没保存过设置的用户的默认值；key 由用户自己填，存在浏览器里。接口认浏览器登录态时（例如同源网关看 Cookie）再加 `--llm-login`：Key 可不填，不填时请求不带鉴权头、带上 Cookie。
 
 ## PageWire：给远端智能体用
 
