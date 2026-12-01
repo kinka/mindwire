@@ -1,6 +1,6 @@
 {
   "name": "@kinka/mindwire",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Browser-native page skills for AI agents: business pages expose skills with one script tag, an in-browser agent calls them over postMessage. No relay server.",
   "type": "module",
   "license": "MIT",
