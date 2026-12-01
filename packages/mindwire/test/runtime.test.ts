@@ -73,6 +73,14 @@ describe('model settings', () => {
     expect(endpoint({ ...settings, baseUrl: 'http://gw.example/' })).toBe('http://gw.example');
     expect(endpoint({ ...settings, relay: true }, 'https://app.example/llm/')).toBe('https://app.example/llm');
   });
+  test('endpoint: full request paths pasted as the base URL are trimmed', () => {
+    const base = 'https://gw.example/cura/api/llm';
+    for (const tail of ['/v1/messages', '/v1/messages/', '/v1/responses', '/v1/chat/completions', '/v1/models', '/v1', '/'])
+      expect(endpoint({ ...settings, api: 'anthropic-messages', baseUrl: base + tail })).toBe(base);
+    for (const tail of ['/v1/messages', '/v1/responses', '/v1/chat/completions', '/v1', ''])
+      expect(endpoint({ ...settings, api: 'openai-responses', baseUrl: base + tail })).toBe(base + '/v1');
+    expect(endpoint({ ...settings, api: 'openai-completions', baseUrl: 'https://gw.example/api/v4' })).toBe('https://gw.example/api/v4');
+  });
   test('anthropic model list asks without anthropic-version first, then with it', async () => {
     const calls: Record<string, string>[] = [];
     const real = globalThis.fetch;
