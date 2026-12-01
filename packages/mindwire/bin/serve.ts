@@ -8,6 +8,7 @@
 //
 // 用法：mindwire-serve --public-origin https://agents.example.com --base /mindwire \
 //         [--dist ./dist] [--allow-origin https://biz.example.com ...] [--agents default,other] [--mount /demo/=./demo-dist]
+//         [--llm-url https://gateway.example.com/] [--llm-api anthropic-messages] [--llm-model <模型名>]
 // 反向代理用「去掉 <base> 前缀」的方式转进来（nginx: proxy_pass http://host:port/;）。
 import { parseArgs } from 'node:util';
 import { extname, join, normalize, resolve } from 'node:path';
@@ -24,6 +25,10 @@ const { values } = parseArgs({
     agents: { type: 'string', default: '' },
     'default-agent': { type: 'string', default: '' },
     mount: { type: 'string', multiple: true, default: [] },
+    // 建议的模型接口（用户没保存过设置时的默认值）：地址、协议（anthropic-messages / openai-responses / openai-completions）、模型名
+    'llm-url': { type: 'string', default: '' },
+    'llm-api': { type: 'string', default: '' },
+    'llm-model': { type: 'string', default: '' },
   },
 });
 
@@ -43,6 +48,10 @@ const config = {
   ...(agents.length ? { agents } : {}),
   ...(values['default-agent'] ? { defaultAgent: values['default-agent'] } : {}),
 };
+const APIS = ['anthropic-messages', 'openai-responses', 'openai-completions'];
+if (values['llm-api'] && !APIS.includes(values['llm-api'])) { console.error(`--llm-api 只能是 ${APIS.join(' / ')}`); process.exit(1); }
+const llm = Object.fromEntries(Object.entries({ baseUrl: values['llm-url'], api: values['llm-api'], model: values['llm-model'] }).filter(([, v]) => v));
+if (Object.keys(llm).length) Object.assign(config, { llm });
 const mounts = values.mount!.map((m) => {
   const at = m.indexOf('=');
   if (at < 1) throw new Error(`--mount 格式是 /路径/=目录：${m}`);
