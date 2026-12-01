@@ -2,6 +2,8 @@
 // 执行契约（listTools / invoke、WebMCP 对齐的工具描述）与 PageWire（中继版）保持一致，
 // 只把「页面 ⇄ 中继 ⇄ 远端 agent」换成「页面 ⇄ postMessage ⇄ 同一浏览器里的 agent」。
 
+import type { Scene, Theme } from './theme.ts';
+
 export const PROTOCOL = 'mindwire/1';
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -59,6 +61,10 @@ export type PageInfo = {
   pageId?: string;
   /** 页面 SDK 挂了浮层面板（MindWire.init），面板里的智能体可以请页面收起自己。 */
   shell?: boolean;
+  /** 浮层面板的主题（MindWire.init / setTheme）。面板里的智能体按它换配色；收到时须再经 cleanTheme 校验。 */
+  theme?: Theme;
+  /** 面板里显示的场景胶囊（MindWire.setScenes）。收到时须再经 cleanScenes 校验。 */
+  scenes?: Scene[];
 };
 
 /** 面板上悬浮按钮的状态，纯装饰。 */
@@ -82,9 +88,11 @@ export type Message =
   | { mw: typeof PROTOCOL; type: 'confirm_result'; confirmId: string; approved: boolean }
   // 浮层面板（MindWire.init）：页面 → 面板里的智能体，填入 / 发送输入框
   | { mw: typeof PROTOCOL; type: 'compose'; text: string; send: boolean }
-  // 智能体 → 嵌它的页面：运行状态（悬浮按钮表情）、请页面收起面板
+  // 智能体 → 嵌它的页面：运行状态（悬浮按钮表情）、请页面收起面板、
+  // 拖标题栏移动面板（鼠标事件只到 iframe 里，智能体逐次转给页面；x / y 是屏幕坐标，不受面板自身移动影响）、恢复默认位置
   | { mw: typeof PROTOCOL; type: 'state'; state: AgentState }
-  | { mw: typeof PROTOCOL; type: 'panel'; action: 'close' };
+  | { mw: typeof PROTOCOL; type: 'panel'; action: 'close' | 'reset' }
+  | { mw: typeof PROTOCOL; type: 'panel'; action: 'drag'; phase: 'start' | 'move' | 'end'; x: number; y: number };
 
 export const isMessage = (data: unknown): data is Message =>
   !!data && typeof data === 'object' && (data as { mw?: unknown }).mw === PROTOCOL && typeof (data as { type?: unknown }).type === 'string';

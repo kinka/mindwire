@@ -80,7 +80,35 @@ npx @kinka/pagewire-relay --port 8010         # MCP 中继（Node ≥ 20）
   - 跳转类 action 返回 `afterReply`：SDK 先把回执送到智能体，再收起面板、执行跳转。
   - 用户在面板里点「收起」或点悬浮按钮关闭后，换页不再自动展开。
 - **会话绑定**：传了 `pageId`（事项 key、文档 id）就按 `(bizId, pageId)` 绑定会话，跨标签页也是同一个；不传就按标签页接续。
-- **返回的句柄**：`open / close / toggle / fillInput / sendInput / setContext({ pageId }) / onState / destroy`。
+- **面板位置和大小**：默认停靠在一侧，拖内侧边缘调宽度（默认宽度 `panel.width`）。拖标题栏可以把面板拖出来自由浮动，这时左右下三边和两个下角都能拉；拖回侧边重新停靠，双击标题栏或边缘恢复默认。位置大小记在 localStorage。标题栏在智能体的 iframe 里，按下后智能体捕获指针、把移动（屏幕坐标）逐次发给页面，由页面移动面板。
+- **返回的句柄**：`open / close / toggle / fillInput / sendInput / setContext({ pageId }) / setTheme / setScenes / onState / destroy`。
+
+### 主题和场景胶囊
+
+挂到不同业务上时，用 `theme` 让面板贴合业务风格，用 `scenes` 给出这个页面的常用问题：
+
+```js
+const page = MindWire.init({
+  bizId: 'tickets', skills,
+  theme: {
+    colorScheme: 'auto',                       // auto | light | dark
+    tokens: { accent: '#1f6feb', accentSoft: '#eaf2ff', primaryBg: '#1f6feb', primaryFg: '#fff', radius: '10px', font: 'PingFang SC' },
+    dark: { bg: '#0d1117', fg: '#e6edf3' },    // 深色下覆盖的 token
+    fab: { bg: '#1f6feb', text: '问问工单助手' }, // 悬浮按钮：bg / fg / icon（文字或 <svg>）/ text（悬停提示）
+    css: '.mw-user { border-radius: 12px 12px 2px 12px }', // 追加给面板的 CSS
+  },
+  scenes: [
+    { label: '本周 P0 汇总', prompt: '汇总本周未关闭的 P0 工单', send: true }, // send：点了直接发送
+    { label: '导出当前列表', prompt: '把当前列表导出成表格' },               // 默认只填进输入框
+  ],
+  scenePlacement: 'both',                      // panel（默认）：输入框上方；page：面板收起时悬浮按钮旁；both
+});
+page.setTheme({ colorScheme: 'dark' });        // 业务页切主题时整套替换
+page.setScenes([...], { placement: 'panel' }); // SPA 换页时换一组胶囊，传 [] 清掉
+```
+
+- token：`accent / accentInk / accentSoft / accentLine / bg / fg / muted / line / soft / userBg / userFg / primaryBg / primaryFg / radius / font`，对应面板里的 `--mw-*` 变量（见 `src/chat/style.ts`）。
+- 主题和胶囊随页面信息（`PageInfo.theme / scenes`）通告给面板里的智能体，智能体那边再校验一遍：只收白名单里的 token，颜色、长度、字体名按格式校验；`css` 去掉 `@import`、`url()`；胶囊最多 8 个、标签限 24 字。
 
 技能有两种写法，可以混用：
 
@@ -164,6 +192,7 @@ C 面板：业务页 ──iframe──▶ agent 页（侧栏）    MindWire.ini
   - `compose {text, send}`：页面 → 面板，对应 `fillInput` / `sendInput`。
   - `state {state}`：面板 → 页面，悬浮按钮表情（busy / tool / ask / done）。
   - `panel {action: 'close'}`：面板里点「收起」。
+  - `panel {action: 'drag', phase: 'start' | 'move' | 'end', x, y}`：拖标题栏移动面板（屏幕坐标）；`panel {action: 'reset'}`：双击标题栏，恢复默认位置。
 - `PageInfo` 里的 `pageId` 用于按页绑定会话，`shell` 表示页面挂了浮层。
 
 执行契约是 `listTools({domain})` / `invoke({tool, args})`，工具描述对齐 WebMCP 草案的稳定核心。同一个 `Executor` 也可以挂到别的传输上（例如经服务端中继给远端智能体用）。

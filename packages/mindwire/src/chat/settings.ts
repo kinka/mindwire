@@ -92,7 +92,7 @@ export class SettingsUI<S extends models.Settings> {
     more.onclick = () => { this.fromGuide(); this.fill(); this.guide.hidden = true; this.form.hidden = false; };
     this.guide = h('form', { class: 'mw-settings mw-guide', hidden: true },
       h('h3', { textContent: options.guideTitle ?? '开始之前，配置模型' }),
-      h('p', { class: 'mw-hint', textContent: options.guideHint ?? 'Key 只保存在这个浏览器里，由浏览器直接发给对应服务。以后可以在 ⚙ 模型设置里修改。' }),
+      h('p', { class: 'mw-hint', textContent: options.guideHint ?? 'Key 只保存在这个浏览器里，由浏览器直接发给对应服务。以后可以在右上角的「模型设置」里修改。' }),
       h('label', { class: 'mw-step mw-guide-base' }, h('span', { textContent: '模型接口地址' }), h('input', { name: 'baseUrl', placeholder: 'https://gateway.example.com', autocomplete: 'off' })),
       h('label', { class: 'mw-step' }, h('span', { textContent: '模型 API Key' }), secret('apiKey', '必填'), h('span', { class: 'mw-hint mw-guide-key-note' })),
       label('模型', h('span', { class: 'mw-row' }, h('input', { name: 'model', list: listId, placeholder: '填好 Key 后可从列表选择', autocomplete: 'off' } as any), guideList)),
