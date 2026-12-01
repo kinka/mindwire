@@ -75,6 +75,7 @@
     "!dist/console.js.map",
     "bin",
     "scripts",
+    "assets",
     "console.html",
     "README.md",
     "LICENSE"
