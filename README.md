@@ -45,7 +45,7 @@ examples/tickets/         演示业务「工单台」+ 本地两 origin 的 dev 
 | `@kinka/mindwire/page` | 业务页 SDK：`init`、`exposePage`、浮层面板；另有打好的 `dist/page-sdk.js` | 无 |
 | `@kinka/mindwire/agent` | 连页面：`PageHub`、`pageTools`（技能 → 模型工具）、`defineAgent` | pi 的类型 |
 | `@kinka/mindwire/runtime` | 智能体运行时 `AgentRuntime`：模型直连（Anthropic Messages / OpenAI Responses / Chat Completions，或经宿主同源转发）、会话持久化（存储可替换）、跳转续跑、运行中补充消息、失败重试、上下文精简与整理摘要、输出超限止损、下一步按钮 | `@earendil-works/pi-agent-core`、`pi-ai`（peer） |
-| `@kinka/mindwire/chat` | 通用对话面板 `ChatPanel`（接在 AgentRuntime 上）：模型设置与首次引导、审批卡、历史、用量条，宿主用选项、钩子和插槽扩展 | 同上 |
+| `@kinka/mindwire/chat` | 通用对话面板 `ChatPanel`（接在 AgentRuntime 上）：模型设置与首次引导、审批卡、历史、用量条，宿主用选项、钩子和插槽扩展；`ICONS` 是面板同款线性图标，宿主按钮用 `class="mw-icon"` + `data-tip` 得到同款提示气泡（`mw-icon-sm` 小号，`mw-tip-up` / `mw-tip-start` 调气泡方向） | 同上 |
 | `@kinka/mindwire/console` | 现成的智能体页面（控制台 / 浮层面板），基于 `chat`，支持插件 | 同上 |
 | `@kinka/mindwire/build` | 构建 `page-sdk.js`、`console.js`、`console.html` | Bun |
 | `mindwire-serve`（bin） | 部署用的静态服务 | Bun |

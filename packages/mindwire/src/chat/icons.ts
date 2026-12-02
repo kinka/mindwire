@@ -1,4 +1,6 @@
 // 面板里的线性图标：24 网格、1.8 描边、圆角线端，颜色跟随 currentColor。
+// 宿主自己的按钮也可以用：<button class="mw-icon" data-tip="说明" aria-label="说明">${ICONS.close}</button>，
+// data-tip 会显示成面板同款的提示气泡（样式见 style.ts）。
 const svg = (body: string) =>
   `<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 
@@ -20,6 +22,8 @@ export const ICONS = {
   minimize: svg('<path d="M5 12h14"/>'),
   /** 删除 */
   close: svg('<path d="M6 6l12 12"/><path d="M18 6 6 18"/>'),
+  /** 附件：回形针 */
+  attach: svg('<path d="m21 11.5-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.9-8.9a3.7 3.7 0 0 1 5.2 5.2l-8.9 8.9a1.8 1.8 0 0 1-2.6-2.6l8.2-8.2"/>'),
 } as const;
 
 export type IconName = keyof typeof ICONS;

@@ -5,4 +5,5 @@ export { floating, maxDock, type FloatOptions, type Layout } from './float.ts';
 export { meterStats, renderMeter, tokens, type MeterNotes } from './meter.ts';
 export { rich } from './rich.ts';
 export { h } from './dom.ts';
+export { ICONS, type IconName } from './icons.ts';
 export { injectStyle } from './style.ts';

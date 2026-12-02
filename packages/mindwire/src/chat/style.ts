@@ -68,6 +68,11 @@ body.mw-snap-left::after{left:0}body.mw-snap-right::after{right:0}
 .mw-icon[data-tip]{position:relative}
 .mw-icon[data-tip]::after{content:attr(data-tip);position:absolute;top:calc(100% + 6px);right:0;z-index:10;width:max-content;max-width:240px;padding:6px 9px;border-radius:6px;background:var(--mw-fg);color:var(--mw-bg);font:12px/1.5 var(--mw-font);font-weight:500;letter-spacing:0;text-align:left;white-space:pre-line;box-shadow:0 4px 14px #0000002e;pointer-events:none;opacity:0;transform:translateY(-3px);transition:opacity .12s,transform .12s}
 .mw-icon[data-tip]:hover::after,.mw-icon[data-tip]:focus-visible::after{opacity:1;transform:none;transition-delay:.25s}
+/* 宿主可用的变体：小号按钮（标签里的 ×）；气泡朝上（靠近面板底部）、左对齐（靠近左边） */
+.mw-icon.mw-icon-sm{width:22px;height:22px}.mw-icon.mw-icon-sm svg{width:14px;height:14px}
+.mw-icon.mw-tip-up[data-tip]::after{top:auto;bottom:calc(100% + 6px);transform:translateY(3px)}
+.mw-icon.mw-tip-up[data-tip]:hover::after,.mw-icon.mw-tip-up[data-tip]:focus-visible::after{transform:none}
+.mw-icon.mw-tip-start[data-tip]::after{right:auto;left:0}
 .mw-history .mw-icon[data-tip]::after{top:50%;right:calc(100% + 6px);transform:translate(3px,-50%)}
 .mw-history .mw-icon[data-tip]:hover::after,.mw-history .mw-icon[data-tip]:focus-visible::after{transform:translate(0,-50%)}
 .mw-icon[aria-expanded=true]{color:var(--mw-fg);background:var(--mw-accent-soft)}
