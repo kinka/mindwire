@@ -119,6 +119,8 @@ page.setScenes([...], { placement: 'panel' }); // SPA 换页时换一组胶囊�
 
 只要协议、自己嵌智能体时，传 `panel: false`。打包的项目用 `import { init } from '@kinka/mindwire/page'`。
 
+一个页面只挂一份：重复调 `MindWire.init` 返回已有实例，直接调 `exposePage` 也一样（登记在 `window` 上，页面里有两份 `page-sdk.js` 或两个包也互相看得见）。要换业务用 `setContext({ bizId })` / `update({ bizId })`，或先 `destroy()` / `stop()`。两份同时暴露时，智能体的握手和调用两边都会回，调用会随机失败。
+
 ## 智能体：部署和扩展
 
 一个 MindWire 部署可以带多个智能体，按 `?agent=<id>` 选。它们共用模型直连、会话持久化、跳转续跑、页面技能展开、审批卡；各自不同的只有提示词、额外工具和接哪些业务的页面：

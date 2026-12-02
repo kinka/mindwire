@@ -36,7 +36,23 @@ export type ExposedPage = {
   peers(): number;
 };
 
+/**
+ * 一个页面只暴露一份技能：两份同时在听，智能体握手 / 调用时两边都会回（instance 对不上的那份回「页面已刷新」），
+ * 调用就会随机失败。登记在 window 上（Symbol.for），同一页面里打进不同包的 MindWire（page-sdk.js、业务自己打包的、
+ * 别的 SDK 内嵌的）也能互相看见。stop() 之后才能重新暴露。
+ */
+const EXPOSED = Symbol.for('mindwire/1.exposedPage');
+type ExposedHost = { [EXPOSED]?: ExposedPage };
+
 export function exposePage(options: ExposeOptions): ExposedPage {
+  const host = window as unknown as ExposedHost;
+  const existing = host[EXPOSED];
+  if (existing) {
+    const other = options.bizId !== existing.info.bizId;
+    console.warn(`[mindwire] 本页已经暴露过页面技能（bizId=${existing.info.bizId}），复用已有实例，这次传入的技能定义不生效`
+      + (other ? `；要换成 bizId=${options.bizId}，先 stop() 旧实例，或用 update({ bizId })` : ''));
+    return existing;
+  }
   if (!!options.skills === !!options.executor) throw new Error('skills 和 executor 二选一');
   const executor = options.executor ?? skillsExecutor(options.skills!, options.domains);
   const log = options.log ?? ((line: string) => console.debug('[mindwire]', line));
@@ -162,7 +178,7 @@ export function exposePage(options: ExposeOptions): ExposedPage {
   window.addEventListener('pageshow', onShow);
   document.documentElement.dataset.mindwireBiz = options.bizId;
 
-  return {
+  const page: ExposedPage = {
     info,
     peers: () => peers.size,
     update(patch) {
@@ -176,6 +192,9 @@ export function exposePage(options: ExposeOptions): ExposedPage {
     stop() {
       window.removeEventListener('message', onMessage); window.removeEventListener('pagehide', onHide); window.removeEventListener('pageshow', onShow);
       onHide(); delete document.documentElement.dataset.mindwireBiz;
+      if (host[EXPOSED] === page) delete host[EXPOSED];
     },
   };
+  host[EXPOSED] = page;
+  return page;
 }
