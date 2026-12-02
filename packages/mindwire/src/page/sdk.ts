@@ -67,11 +67,19 @@ const script = typeof document !== 'undefined' ? document.currentScript as HTMLS
 const scriptBase = script?.src ? new URL('./', script.src).href : '';
 const scriptAgent = script?.dataset.agent || '';
 
-let mounted: MindWirePage | null = null;
+/** 一个页面只挂一份（含浮层）：登记在 window 上，页面里有两份 page-sdk.js / 两个包时也只挂一次。destroy() 后才能重新 init。 */
+const MOUNTED = Symbol.for('mindwire/1.page');
+type MountedHost = { [MOUNTED]?: MindWirePage };
+const host = (): MountedHost => window as unknown as MountedHost;
 
 export function init(options: InitOptions): MindWirePage {
   if (!options?.bizId || typeof options.bizId !== 'string') throw new Error('MindWire.init：缺少 bizId');
-  if (mounted) { console.info('[mindwire] 已经初始化过，返回已有实例'); return mounted; }
+  const existing = host()[MOUNTED];
+  if (existing) {
+    console.info(`[mindwire] 本页已经初始化过（bizId=${existing.info.bizId}），返回已有实例`
+      + (options.bizId !== existing.info.bizId ? `；要换成 bizId=${options.bizId}，用 setContext({ bizId }) 或先 destroy()` : ''));
+    return existing;
+  }
   const agentUrl = new URL(options.agentUrl || scriptBase || location.href, location.href);
   if (!/^https?:$/.test(agentUrl.protocol)) throw new Error(`MindWire.init：agentUrl 须是 http(s) 地址：${agentUrl.href}`);
   const agent = options.agent ?? scriptAgent;
@@ -127,7 +135,7 @@ export function init(options: InitOptions): MindWirePage {
     return ready;
   };
 
-  mounted = {
+  const mounted: MindWirePage = {
     get info() { return wire.info; },
     open: () => panel?.open(),
     close: () => panel?.close(),
@@ -158,7 +166,8 @@ export function init(options: InitOptions): MindWirePage {
       paintShell();
     },
     onState(listener) { listeners.add(listener); return () => listeners.delete(listener); },
-    destroy() { window.removeEventListener('message', onState); wire.stop(); panel?.destroy(); panel = null; mounted = null; },
+    destroy() { window.removeEventListener('message', onState); wire.stop(); panel?.destroy(); panel = null; if (host()[MOUNTED] === mounted) delete host()[MOUNTED]; },
   };
+  host()[MOUNTED] = mounted;
   return mounted;
 }
