@@ -10,4 +10,5 @@ export { Trimmer, budget, estimate, trimContext, type Stash } from '../agent/tri
 export { LengthGuard, LENGTH_NOTICE, LENGTH_STOP } from '../agent/limits.ts';
 export { summarizeContext, buildSummaryInput, summaryPrompt, type SummaryInput, type SummaryOptions, type SummaryStream } from '../agent/summary.ts';
 export { hiddenTag, isHidden, textOf, userText, titleOf, summaryTranscript, type SummarySource } from '../agent/context.ts';
+export { McpClient, McpHub, mcpStore, mcpResult, needsApproval, urlProblem, MCP_PROTOCOL_VERSION, type McpServer, type McpPreset, type McpApproval, type McpTool, type McpStore, type McpHubOptions, type McpCallResult, type McpFetch } from '../agent/mcp.ts';
 export { offerTool, offersOf, lastOffers, OFFER_TOOL, type Offer } from '../agent/offers.ts';

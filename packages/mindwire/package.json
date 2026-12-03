@@ -109,5 +109,9 @@
   "engines": {
     "bun": ">=1.2"
   },
-  "homepage": "https://github.com/kinka/mindwire#readme"
+  "homepage": "https://github.com/kinka/mindwire#readme",
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.1",
+    "zod": "^4.6.7"
+  }
 }

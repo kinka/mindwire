@@ -6,6 +6,7 @@
 // - 被 MindWire.init 的浮层嵌入（父页讲 mindwire/1）：只留对话，标题栏有「收起」；
 // - 被别的页面 SDK 当面板嵌入：由插件（ConsolePlugin）接管和父页的通信，外壳是对方的。
 import { PageHub, type ComposeEvent, type PageConn } from '../agent/hub.ts';
+import { McpHub, mcpStore, type McpPreset } from '../agent/mcp.ts';
 import * as models from '../agent/model.ts';
 import { agents, getAgent, type AgentProfile } from '../agent/profiles.ts';
 import { AgentRuntime } from '../agent/runtime.ts';
@@ -13,6 +14,7 @@ import * as store from '../agent/store.ts';
 import { ChatPanel } from '../chat/panel.ts';
 import { h } from '../chat/dom.ts';
 import { ICONS } from '../chat/icons.ts';
+import { mcpSection } from '../chat/mcp.ts';
 import { cleanScenes, cleanTheme } from '../core/theme.ts';
 import type { AgentState } from '../core/wire.ts';
 
@@ -56,6 +58,8 @@ export type ConsoleConfig = {
   defaultAgent?: string;
   /** 部署方建议的模型接口：没保存过设置的用户以它为默认值。loginAuth：接口认登录态（同源网关的 Cookie），Key 可不填 */
   llm?: { baseUrl?: string; api?: models.ApiKind; model?: string; loginAuth?: boolean };
+  /** 部署方预置的 MCP 服务器（不含令牌）：用户没保存过 MCP 设置时作为初始列表，令牌由用户在设置里填 */
+  mcpServers?: McpPreset[];
 };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -91,7 +95,27 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
       try { return await chat.confirmCard(spec, page.info.displayName || page.key); } finally { setState('tool'); }
     },
   });
-  const runtime = new AgentRuntime({ profile, hub, settings: () => settings, onSaved: (s) => { for (const p of plugins) p.saved?.(s); } });
+  // 远程 MCP 服务器：在设置里配置，浏览器直接连接；同一个错误只提示一次，恢复后再出错再提示
+  const mcpServers = mcpStore({ presets: config.mcpServers });
+  const mcpErrors = new Map<string, string>();
+  const mcp = new McpHub({
+    servers: () => mcpServers.load(),
+    confirm: async (spec, server) => {
+      setState('ask');
+      try { return await chat.confirmCard(spec, `MCP ${server.name}`, '请求调用'); } finally { setState('tool'); }
+    },
+    onError: (server, error) => {
+      if (mcpErrors.get(server.id) === error.message) return;
+      mcpErrors.set(server.id, error.message);
+      chat.notice(`MCP 服务器「${server.name || server.url}」本轮不可用，已跳过：${error.message}`, true);
+    },
+    onListed: (server) => { mcpErrors.delete(server.id); },
+  });
+  const runtime = new AgentRuntime({
+    profile, hub, settings: () => settings,
+    tools: () => mcp.tools(),
+    onSaved: (s) => { for (const p of plugins) p.saved?.(s); },
+  });
 
   // ---------- 对话 ----------
   const status = h('span', { class: 'mw-console-status' });
@@ -107,6 +131,7 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
       get: () => settings,
       set: (s) => { settings = s; saved.store(s); },
       baseUrlDefault: llm.baseUrl,
+      sections: [mcpSection({ store: mcpServers, hub: mcp })],
       guideHint: 'Key 只保存在这个浏览器里，由浏览器直接发给模型接口（接口须允许本站跨域）。以后可以在右上角的「模型设置」里修改。',
     },
     historyNote: '只存在本浏览器，保留 30 天 / 最近 50 个',
@@ -230,6 +255,6 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
     return runtime.restore({ bizId: parent?.bizId });
   });
 
-  (window as any).mindwire = { hub, agent: runtime.agent, runtime, store, profile, chat, session: () => runtime.session };
-  return { hub, runtime, chat };
+  (window as any).mindwire = { hub, mcp, agent: runtime.agent, runtime, store, profile, chat, session: () => runtime.session };
+  return { hub, mcp, runtime, chat };
 }

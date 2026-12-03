@@ -153,6 +153,16 @@ mindwire-serve --public-origin https://agents.example.com --base /mindwire \
 - `--llm-login`（`loginAuth`）：接口认浏览器登录态（例如同源网关看 Cookie）。Key 可不填；不填时请求去掉鉴权头，只在同源时带 Cookie（跨站的 Cookie 这类网关本来也不认）。
 - 接口地址误填成完整请求路径（`…/v1/messages`、`…/v1/responses`、`…/v1/chat/completions`）时会自动去掉；网关没有 `/v1/models` 时「获取列表」会失败，手填模型名即可。
 
+### MCP 服务器
+
+控制台的设置里有「MCP 服务器」一节：填地址（Streamable HTTP）、请求头（每行 `Name: value`，例如 `Authorization: Bearer …`）、调用确认方式，点「测试连接」看工具清单。启用的服务器，工具会以 `mcp_<名称>__<工具>` 出现在下一轮对话里。浏览器直接连服务器，不经 MindWire 转发。
+
+- **调用确认**：默认「只读工具直接调用，其余先确认」（看工具的 `readOnlyHint`），也可选每次都确认或都不确认。确认卡显示服务器和全部参数；拒绝后模型被告知不要重试。
+- **请求头**：属于机密，默认只放 `sessionStorage`（关标签页即清除）；勾选「记住请求头」才放 `localStorage`。服务器列表本身存在 `localStorage` 的 `mindwire.mcp`。
+- **跨域**：服务器要回应 `OPTIONS` 预检，允许 `Content-Type`、`Accept`、`Mcp-Session-Id`、`Mcp-Protocol-Version` 和你用到的鉴权头，并用 `Access-Control-Expose-Headers: Mcp-Session-Id` 暴露会话 id。连不上的服务器只跳过它的工具，在对话里提示一次。
+- **部署预置**：`startConsole({ ...config, mcpServers: [{ name: 'docs', url: 'https://mcp.example.com/mcp' }] })`。用户没保存过 MCP 设置时显示这些服务器，默认不启用；请求头由用户自己填。
+- **自己组装**：`@kinka/mindwire/runtime` 导出 `McpClient`（单个服务器）、`McpHub`（多服务器 → `AgentTool[]`，传给 `AgentRuntime` 的 `tools`）、`mcpStore`；`@kinka/mindwire/chat` 导出设置表单的 `mcpSection`。
+
 ## PageWire：给远端智能体用
 
 ```ts
@@ -234,6 +244,7 @@ C 面板：业务页 ──iframe──▶ agent 页（侧栏）    MindWire.ini
 - 智能体同样只理会自己嵌入或打开的窗口，以及自己的 parent 和 opener，并校验 origin。回复只认发往的那个窗口。
 - `sideEffect: 'write'` 默认先审批，审批卡显示在智能体窗口；3 秒内没有 ack 就不执行。
 - 页面返回内容写进 DOM 一律用 `textContent`，模型给的文本不拼成 HTML。
+- MCP 工具的描述和返回内容都来自外部服务器，工具描述里注明「只作资料」；写类工具默认先确认。只启用你信任的服务器。
 - 主要残余风险：被授权的业务页本身被 XSS 攻破后，可以冒充页面给智能体回假数据。这属于页面自身的安全问题。
 
 ## 测试
