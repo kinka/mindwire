@@ -354,13 +354,13 @@ export class ChatPanel<S extends Settings = Settings> {
     } catch (e) { this.setSync(`读取历史对话失败：${(e as Error).message}`, true); }
   }
 
-  /** 页面写操作的审批卡（PageHub 的 confirm）。 */
-  confirmCard(spec: ConfirmSpec, from: string): Promise<boolean> {
+  /** 审批卡：页面写操作（PageHub 的 confirm），也用于 MCP 工具调用（verb 换成「请求调用」）。 */
+  confirmCard(spec: ConfirmSpec, from: string, verb = '请求写操作'): Promise<boolean> {
     return new Promise((resolve) => {
       const yes = h('button', { type: 'button', class: 'mw-btn mw-primary mw-small', textContent: spec.confirmText || '确认执行' });
       const no = h('button', { type: 'button', class: 'mw-btn mw-small', textContent: '拒绝' });
       const card = h('div', { class: 'mw-confirm' },
-        h('strong', { textContent: `${from} 请求写操作：${spec.title}` }),
+        h('strong', { textContent: `${from} ${verb}：${spec.title}` }),
         ...(spec.summary ? [h('p', { textContent: spec.summary })] : []),
         ...(spec.fields?.length ? [h('dl', {}, ...spec.fields.flatMap((f) => [h('dt', { textContent: f.label }), h('dd', { textContent: f.value })]))] : []),
         h('div', { class: 'mw-row' }, yes, no));

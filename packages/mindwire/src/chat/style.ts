@@ -98,6 +98,14 @@ body.mw-snap-left::after{left:0}body.mw-snap-right::after{right:0}
 .mw-guide{background:var(--mw-accent-soft);max-height:none}
 .mw-guide h3{margin:0;font-size:14px}
 .mw-secret{-webkit-text-security:disc}
+/* 设置里的 MCP 服务器 */
+.mw-mcp{border:1px solid var(--mw-line);border-radius:var(--mw-radius);margin:0;padding:8px 10px 10px;display:grid;gap:8px;min-width:0}
+.mw-mcp legend{font-size:11px;font-weight:700;color:var(--mw-muted);padding:0 4px}
+.mw-mcp-list{display:grid;gap:8px}
+.mw-mcp-server{border:1px solid var(--mw-line);background:var(--mw-bg);border-radius:var(--mw-radius);padding:8px;display:grid;gap:7px}
+.mw-mcp-server .mw-row>input{flex:1;min-width:0}
+.mw-mcp .mw-row>label.mw-check{flex:none}
+.mw-mcp-status{flex:1}.mw-mcp-status.ok{color:var(--mw-muted)}
 .mw-history{border-bottom:1px solid var(--mw-line);background:var(--mw-soft);padding:10px 14px;max-height:45%;overflow:auto;display:grid;gap:8px;flex:0 1 auto;min-height:0}
 .mw-history ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
 .mw-history li{display:flex;align-items:center;gap:6px;padding:7px 4px 7px 9px;border:1px solid var(--mw-line);background:var(--mw-bg);cursor:pointer}
