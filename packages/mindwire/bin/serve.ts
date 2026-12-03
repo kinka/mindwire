@@ -8,7 +8,7 @@
 //
 // 用法：mindwire-serve --public-origin https://agents.example.com --base /mindwire \
 //         [--dist ./dist] [--allow-origin https://biz.example.com ...] [--agents default,other] [--mount /demo/=./demo-dist]
-//         [--llm-url https://gateway.example.com/] [--llm-api anthropic-messages] [--llm-model <模型名>] [--llm-login]
+//         [--llm-url https://gateway.example.com/] [--llm-api anthropic-messages] [--llm-model <模型名>] [--llm-login] [--llm-login-url <登录页>]
 // 反向代理用「去掉 <base> 前缀」的方式转进来（nginx: proxy_pass http://host:port/;）。
 import { parseArgs } from 'node:util';
 import { extname, join, normalize, resolve } from 'node:path';
@@ -31,6 +31,8 @@ const { values } = parseArgs({
     'llm-model': { type: 'string', default: '' },
     // 建议的接口认浏览器登录态（同源网关的 Cookie）：Key 可不填
     'llm-login': { type: 'boolean', default: false },
+    // 那个站点的登录页：用登录态请求被拒时，对话里给「去登录」
+    'llm-login-url': { type: 'string', default: '' },
   },
 });
 
@@ -52,7 +54,7 @@ const config = {
 };
 const APIS = ['anthropic-messages', 'openai-responses', 'openai-completions'];
 if (values['llm-api'] && !APIS.includes(values['llm-api'])) { console.error(`--llm-api 只能是 ${APIS.join(' / ')}`); process.exit(1); }
-const llm = Object.fromEntries(Object.entries({ baseUrl: values['llm-url'], api: values['llm-api'], model: values['llm-model'], loginAuth: values['llm-login'] }).filter(([, v]) => v));
+const llm = Object.fromEntries(Object.entries({ baseUrl: values['llm-url'], api: values['llm-api'], model: values['llm-model'], loginAuth: values['llm-login'], loginUrl: values['llm-login-url'] }).filter(([, v]) => v));
 if (Object.keys(llm).length) Object.assign(config, { llm });
 const mounts = values.mount!.map((m) => {
   const at = m.indexOf('=');

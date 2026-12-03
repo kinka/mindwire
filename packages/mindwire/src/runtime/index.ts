@@ -4,7 +4,7 @@ export { AgentRuntime, AUTO_RESUME_MS, type RuntimeOptions, type RuntimeEvent, t
 export type { AgentProfile, ProfileContext } from '../agent/profiles.ts';
 export * as models from '../agent/model.ts';
 export * as store from '../agent/store.ts';
-export type { Settings, ApiKind, SettingsStoreOptions } from '../agent/model.ts';
+export type { Settings, ApiKind, SettingsStoreOptions, FailureHelp, FailureContext } from '../agent/model.ts';
 export type { Session, SessionSummary, SessionStore, PageRef } from '../agent/store.ts';
 export { Trimmer, budget, estimate, trimContext, type Stash } from '../agent/trim.ts';
 export { LengthGuard, LENGTH_NOTICE, LENGTH_STOP } from '../agent/limits.ts';

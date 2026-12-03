@@ -8,7 +8,7 @@
 import type { AgentEvent, AgentMessage } from '@earendil-works/pi-agent-core';
 import { userText } from '../agent/context.ts';
 import { LENGTH_NOTICE, LENGTH_STOP } from '../agent/limits.ts';
-import type { Settings } from '../agent/model.ts';
+import { explainFailure, type Settings } from '../agent/model.ts';
 import { lastOffers, OFFER_TOOL, offersOf, type Offer } from '../agent/offers.ts';
 import type { AgentRuntime, Loaded, RunResult, RuntimeEvent } from '../agent/runtime.ts';
 import type { Session, SessionSummary } from '../agent/store.ts';
@@ -552,7 +552,15 @@ export class ChatPanel<S extends Settings = Settings> {
       this.bubble.replaceChildren(rich(text));
     }
     if (done && message.stopReason === 'length') this.append(h('p', { class: 'mw-error', role: 'status', textContent: LENGTH_NOTICE }));
-    if (done && message.stopReason === 'error') this.append(h('p', { class: 'mw-error', textContent: `模型请求失败：${message.errorMessage ?? '未知错误'}` }));
+    if (done && message.stopReason === 'error') {
+      const help = this.explain(message.errorMessage);
+      this.append(h('div', { class: 'mw-error mw-failure' }, h('p', { textContent: `模型请求失败：${help.text}` }),
+        ...(help.detail !== help.text ? [h('details', {}, h('summary', { textContent: '原始错误' }), h('code', { textContent: help.detail }))] : [])));
+    }
+  }
+
+  private explain(message: string | undefined) {
+    return explainFailure(message, this.o.settings.get(), { endpoint: this.runtime.endpoint(), suggested: this.o.settings.baseUrlDefault, loginUrl: this.o.settings.loginUrl });
   }
 
   private summary(name: string, args: any) {
@@ -609,15 +617,37 @@ export class ChatPanel<S extends Settings = Settings> {
 
   private retire(selector: string) { this.log.querySelectorAll(selector).forEach((el) => el.remove()); }
 
-  /** 模型请求失败：丢掉失败的回复，从上一条用户消息或工具结果接着跑。 */
+  /** 模型请求失败：丢掉失败的回复，从上一条用户消息或工具结果接着跑；按错误给去登录、改回推荐地址、打开设置。 */
   private offerRetry() {
-    const button = h('button', { type: 'button', class: 'mw-btn mw-small', textContent: '重试' });
-    button.onclick = () => {
+    const retry = () => {
       if (this.guard() || !this.runtime.failed) return;
       this.wait('重试中');
       void this.runtime.retry().catch((e) => { this.wait(null); this.retire('.mw-retry'); this.notice((e as Error).message, true); });
     };
-    this.append(h('div', { class: 'mw-retry' }, button));
+    const help = this.explain((this.runtime.messages.at(-1) as any)?.errorMessage);
+    const row = h('div', { class: 'mw-retry mw-row' });
+    if (help.login) {
+      row.append(h('a', { class: 'mw-btn mw-small mw-primary', href: help.login, target: '_blank', rel: 'noopener', textContent: '去登录 ↗', title: `新标签页打开 ${help.login}，登录后回来点「重试」` }));
+    }
+    if (help.suggest) {
+      const use = h('button', { type: 'button', class: 'mw-btn mw-small mw-primary', textContent: '改用推荐地址并重试', title: help.suggest });
+      use.onclick = () => {
+        if (this.guard()) return;
+        this.o.settings.set({ ...this.o.settings.get(), relay: false, baseUrl: help.suggest! });
+        this.settingsUI.fill(); this.paintMeter();
+        retry();
+      };
+      row.append(use);
+    }
+    const again = h('button', { type: 'button', class: 'mw-btn mw-small', textContent: '重试' });
+    again.onclick = retry;
+    row.append(again);
+    if (help.settings) {
+      const open = h('button', { type: 'button', class: 'mw-btn mw-small mw-quiet', textContent: '模型设置' });
+      open.onclick = () => this.settingsUI.toggle(true);
+      row.append(open);
+    }
+    this.append(row);
   }
 
   // ---------- 状态 ----------

@@ -135,6 +135,96 @@ export const loginFetch = (input: RequestInfo | URL, init?: RequestInit): Promis
   return fetch(input, { ...init, headers, credentials: 'same-origin' });
 };
 
+/** 模型请求失败时给用户看的说明：出了什么事、下一步做什么，外加可以一键做的动作。 */
+export type FailureHelp = {
+  /** 一句话说明 + 建议 */
+  text: string;
+  /** 原始错误（与 text 相同时不必再显示） */
+  detail: string;
+  /** 登录页：在新标签页登录，回来再重试 */
+  login?: string;
+  /** 部署推荐的接口地址：当前没在用它时，可以一键改回 */
+  suggest?: string;
+  /** 值得打开模型设置看看 */
+  settings?: boolean;
+};
+
+export type FailureContext = {
+  /** 这次请求的根地址（runtime.endpoint()） */
+  endpoint: string;
+  /** 部署推荐的接口地址（ConsoleConfig.llm.baseUrl） */
+  suggested?: string;
+  /** 推荐接口的登录页：用登录态访问推荐接口、被拒时引导去登录 */
+  loginUrl?: string;
+  /** 本页 origin，默认 location.origin */
+  origin?: string;
+};
+
+const NETWORK = /connection error|failed to fetch|networkerror|load failed|fetch failed|network request failed|err_[a-z_]+/i;
+const sameUrl = (a: string, b: string) => a.trim().replace(/\/+$/, '') === b.trim().replace(/\/+$/, '');
+const hostOf = (url: string) => { try { return new URL(url).host; } catch { return url; } };
+const originOf = (url: string) => { try { return new URL(url).origin; } catch { return ''; } };
+
+/** 「401 {json}」里网关自己说的那句。 */
+function gatewaySaid(detail: string): string {
+  const body = detail.replace(/^\d{3}\s*/, '').trim();
+  try {
+    const j = JSON.parse(body);
+    const said = j?.error?.message ?? j?.error_msg ?? j?.message ?? j?.detail ?? (typeof j?.error === 'string' ? j.error : '');
+    return typeof said === 'string' ? said.trim() : '';
+  } catch { return body.length <= 200 ? body : ''; }
+}
+
+/** 把 SDK 的错误（「Connection error.」「401 {...}」）翻译成用户能照着做的说明。 */
+export function explainFailure(message: string | undefined, s: Settings, ctx: FailureContext): FailureHelp {
+  const detail = message?.trim() || '未知错误';
+  const status = Number(/^(\d{3})\b/.exec(detail)?.[1] ?? 0);
+  const said = status ? gatewaySaid(detail) : '';
+  const quote = said ? `：${said}` : '';
+  const host = hostOf(ctx.endpoint);
+  const here = ctx.origin ?? (typeof location !== 'undefined' ? location.origin : '');
+  const crossOrigin = !!here && !!originOf(ctx.endpoint) && originOf(ctx.endpoint) !== here;
+  const onSuggested = !s.relay && !!ctx.suggested && sameUrl(s.baseUrl, ctx.suggested);
+  const suggest = !s.relay && ctx.suggested && !onSuggested ? ctx.suggested : undefined;
+  const orSuggest = suggest ? '，或者改回部署推荐的接口地址' : '';
+  const help = (text: string, extra: Omit<FailureHelp, 'text' | 'detail'> = {}): FailureHelp => ({ text, detail, ...extra });
+
+  if (!status && NETWORK.test(detail)) {
+    if (crossOrigin) {
+      const headers = s.api === 'anthropic-messages' ? 'anthropic-*、x-stainless-*' : 'authorization、x-stainless-*';
+      return help(`连不上 ${host}。它和本页不同源，最常见的原因是浏览器拦下了跨域请求：对方要允许本站跨域（放行 OPTIONS 预检和 ${headers} 等请求头）。也可能是地址写错或网络不通。${usesLogin(s) ? '另外，登录态只发给和本页同源的接口，跨域时要填 API Key。' : ''}请检查接口地址${orSuggest}。`, { suggest, settings: true });
+    }
+    return help(`连不上 ${host}：网络不通，或者服务没有启动。稍后点「重试」；一直这样请检查接口地址。`, { settings: true });
+  }
+  if (/no api key/i.test(detail)) return help('还没有填 API Key：请在模型设置里填写。', { settings: true });
+
+  if (status === 401 || status === 403) {
+    if (usesLogin(s)) {
+      // 登录态靠同源 Cookie（loginFetch 只在同源时带），跨域接口永远收不到
+      if (crossOrigin) return help(`${host} 收不到你的登录态：登录态（Cookie）只会发给和本页同源的接口。请在模型设置里填 API Key${orSuggest}。`, { suggest, settings: true });
+      const login = (onSuggested || s.relay) ? ctx.loginUrl : undefined;
+      if (login) {
+        return help(status === 401
+          ? `需要先登录：你还没有登录 ${hostOf(login)}，或者登录已过期。点「去登录」，在新打开的页面登录后，回到这里点「重试」。`
+          : `接口拒绝了请求（403）${quote}。如果是登录过期，点「去登录」重新登录后回来点「重试」；否则请在模型设置里填一个有权限的 API Key。`, { login, settings: status === 403 });
+      }
+      return help(`接口要求登录（${status}）${quote}。请先登录 ${host} 再回来点「重试」，或者在模型设置里填 API Key${orSuggest}。`, { suggest, settings: true });
+    }
+    return help(`API Key 不对、已过期或没有权限（${status}）${quote}。请在模型设置里换一个 Key。`, { settings: true });
+  }
+  if ((status === 400 || status === 404 || status === 422) && /model/i.test(said)) {
+    return help(`接口不认模型「${s.model}」${quote}。请在模型设置里换一个模型（可以点「获取列表」）。`, { settings: true });
+  }
+  if (status === 404) {
+    return help(`接口地址不对：${ctx.endpoint} 下没有找到模型接口（404）。接口地址只填到网关根，不要带 /v1/messages、/chat/completions 之类的路径${orSuggest}。`, { suggest, settings: true });
+  }
+  if (status === 413) return help('请求太大（413）：对话或图片超出了接口的限制。可以点「整理上下文」，或者去掉大图再试。');
+  if (status === 429) return help(`请求太频繁，或者额度用完了（429）${quote}。稍等片刻再点「重试」。`);
+  if (status >= 500) return help(`接口出错（${status}）${quote}。模型服务暂时不可用，已经自动重试过；稍后再点「重试」，一直这样请联系接口维护方。`);
+  if (status === 400) return help(`接口拒绝了这次请求（400）${quote}。`, { settings: true });
+  return help(detail);
+}
+
 export function streamFn(current: () => Settings) {
   return (m: Model<Api>, context: Context, options?: SimpleStreamOptions) => {
     const s = current();

@@ -19,6 +19,8 @@ export type SettingsUIOptions<S extends models.Settings> = {
   relay?: { available: boolean; url?: string; upstream?: string; note?: string };
   /** 直连时接口地址的缺省值（宿主建议的网关） */
   baseUrlDefault?: string;
+  /** 建议网关的登录页（它认登录态时）：用它时被拒（401/403），对话里给「去登录」 */
+  loginUrl?: string;
   /** 读回表单之后、生效之前（跟随模型调整别的设置、补默认 key 等） */
   normalize?(prev: S, next: S): S;
   sections?: SettingsSection<S>[];

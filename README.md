@@ -149,8 +149,9 @@ mindwire-serve --public-origin https://agents.example.com --base /mindwire \
 
 模型接口的默认值（用户没保存过设置时用，之后以用户自己的设置为准）：
 
-- `--llm-url` / `--llm-api` / `--llm-model`：建议的接口地址、协议、模型名，写进 `config.js` 的 `llm`；自己写控制台入口时直接给 `startConsole({ ..., llm: { baseUrl, api, model, loginAuth } })`。
+- `--llm-url` / `--llm-api` / `--llm-model`：建议的接口地址、协议、模型名，写进 `config.js` 的 `llm`；自己写控制台入口时直接给 `startConsole({ ..., llm: { baseUrl, api, model, loginAuth, loginUrl } })`。
 - `--llm-login`（`loginAuth`）：接口认浏览器登录态（例如同源网关看 Cookie）。Key 可不填；不填时请求去掉鉴权头，只在同源时带 Cookie（跨站的 Cookie 这类网关本来也不认）。
+- `--llm-login-url`（`loginUrl`）：那个站点的登录页。用户用登录态请求推荐接口被拒（401/403）时，对话里给「去登录」按钮（新标签页打开），登录后回来点「重试」。
 - 接口地址误填成完整请求路径（`…/v1/messages`、`…/v1/responses`、`…/v1/chat/completions`）时会自动去掉；网关没有 `/v1/models` 时「获取列表」会失败，手填模型名即可。
 
 ### MCP 服务器
@@ -233,7 +234,7 @@ C 面板：业务页 ──iframe──▶ agent 页（侧栏）    MindWire.ini
 
 1. **没有窗口关系的独立标签页连不上。** 用户自己在另一个标签页打开的跨站页面没有窗口引用；要连这类页面得靠浏览器扩展或服务端中继。MindWire 覆盖的是「智能体和页面本来就在一起」的场景。
 2. **弹窗必须由用户手势触发**，所以 `open` 不作为工具暴露给模型。
-3. **模型网关必须允许浏览器跨域（CORS）**，包括 SDK 带的 `anthropic-dangerous-direct-browser-access`、`x-stainless-*` 等请求头。
+3. **模型网关必须允许浏览器跨域（CORS）**，包括 `OPTIONS` 预检和 SDK 带的 `anthropic-dangerous-direct-browser-access`、`x-stainless-*` 等请求头。被拦时浏览器只报「Connection error.」；对话面板会把这类错误（以及 401/403/404、模型名不对、限流）翻译成能照着做的说明（`explainFailure`），并按情况给「去登录」「改用推荐地址并重试」「模型设置」。
 4. **key 在浏览器里。** 适合每个用户自带 key，或者网关签发短期令牌；要隐藏 key 就得经同源服务转发。
 5. **一次运行中工具集固定。** 运行中途上线的页面用 `page_list` + `page_call` 兜底，下一轮再展开。每轮开始前每个页面最多等 5 秒拉技能清单。
 6. **页面跳转会打断进行中的调用。** 在途调用的结果拿不到，只能标为「结果未知」。
