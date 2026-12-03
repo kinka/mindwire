@@ -56,8 +56,11 @@ export type ConsoleConfig = {
   agents?: string[];
   /** 地址上没有 ?agent= 时用哪个，默认 default */
   defaultAgent?: string;
-  /** 部署方建议的模型接口：没保存过设置的用户以它为默认值。loginAuth：接口认登录态（同源网关的 Cookie），Key 可不填 */
-  llm?: { baseUrl?: string; api?: models.ApiKind; model?: string; loginAuth?: boolean };
+  /**
+   * 部署方建议的模型接口：没保存过设置的用户以它为默认值。loginAuth：接口认登录态（同源网关的 Cookie），Key 可不填；
+   * loginUrl：那个站点的登录页，用登录态请求被拒（401/403）时，对话里给「去登录」。
+   */
+  llm?: { baseUrl?: string; api?: models.ApiKind; model?: string; loginAuth?: boolean; loginUrl?: string };
   /** 部署方预置的 MCP 服务器（不含令牌）：用户没保存过 MCP 设置时作为初始列表，令牌由用户在设置里填 */
   mcpServers?: McpPreset[];
 };
@@ -82,7 +85,8 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
   document.title = profile.name;
 
   // 部署方给的模型接口作默认值；用户保存过的设置优先
-  const llm = Object.fromEntries(Object.entries(config.llm ?? {}).filter(([, v]) => v)) as Partial<models.Settings>;
+  const { loginUrl, ...suggested } = config.llm ?? {};
+  const llm = Object.fromEntries(Object.entries(suggested).filter(([, v]) => v)) as Partial<models.Settings>;
   const saved = models.settingsStore({ key: 'mindwire.settings', secrets: { apiKey: 'mindwire.key' }, defaults: { ...models.defaults, ...llm } });
   let settings = saved.load();
   let plugins: PluginInstance[] = [];
@@ -131,6 +135,7 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
       get: () => settings,
       set: (s) => { settings = s; saved.store(s); },
       baseUrlDefault: llm.baseUrl,
+      loginUrl,
       sections: [mcpSection({ store: mcpServers, hub: mcp })],
       guideHint: 'Key 只保存在这个浏览器里，由浏览器直接发给模型接口（接口须允许本站跨域）。以后可以在右上角的「模型设置」里修改。',
     },

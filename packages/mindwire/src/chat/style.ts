@@ -162,7 +162,10 @@ body.mw-snap-left::after{left:0}body.mw-snap-right::after{right:0}
 .mw-confirm dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0}.mw-confirm dt{color:var(--mw-muted)}.mw-confirm dd{margin:0;overflow-wrap:anywhere}
 .mw-confirm small{font:10px var(--mw-mono);color:var(--mw-muted)}
 .mw-confirm.approved{border-color:var(--mw-accent-line);background:var(--mw-accent-soft)}.mw-confirm.rejected{opacity:.7}
-.mw-retry{margin:4px 0 10px}
+.mw-retry{margin:4px 0 10px;flex-wrap:wrap}
+a.mw-btn{color:inherit;text-decoration:none;display:inline-block}a.mw-btn.mw-primary{color:var(--mw-primary-fg)}
+.mw-failure p{margin:0}.mw-failure details{margin-top:4px;color:var(--mw-muted)}.mw-failure summary{cursor:pointer;font-size:11px}
+.mw-failure code{display:block;margin-top:2px;font:11px var(--mw-mono);white-space:pre-wrap;overflow-wrap:anywhere}
 
 /* 输入区上方的条：中断续跑、宿主的撤销条等 */
 .mw-resume,.mw-bar>*{display:flex;align-items:center;gap:8px;padding:8px 14px;background:var(--mw-warn-bg);border-top:1px solid var(--mw-warn-line);font-size:11px;color:var(--mw-warn)}
