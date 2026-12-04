@@ -84,7 +84,16 @@ function unreachable(url: string, error: unknown): Error {
   return new Error(`浏览器无法访问 ${origin}：可能是服务器没有允许${here}跨域访问、没有正确响应 OPTIONS 预检，或者证书无效、网络不通。（${message}）`);
 }
 
-const timeout = (ms: number, signal?: AbortSignal) => signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
+// 超时或外部取消，哪个先到算哪个。不用 AbortSignal.any / AbortSignal.timeout：前者要 Safari 17.4，后者要 Chrome 124（见 scripts/compat.ts）
+function timeout(ms: number, signal?: AbortSignal): AbortSignal {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new DOMException('请求超时', 'TimeoutError')), ms);
+  const cancel = () => { clearTimeout(timer); controller.abort(signal!.reason); };
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener('abort', cancel, { once: true });
+  controller.signal.addEventListener('abort', () => { clearTimeout(timer); signal?.removeEventListener('abort', cancel); }, { once: true });
+  return controller.signal;
+}
 
 /** 一台 MCP 服务器的连接：Streamable HTTP，自动建立会话，会话过期（404）时重新初始化一次。 */
 export class McpClient {
