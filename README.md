@@ -216,6 +216,12 @@ mindwire-serve --public-origin https://agents.example.com --base /mindwire \
 - `--llm-login-url`（`loginUrl`）：那个站点的登录页。用户用登录态请求推荐接口被拒（401/403）时，对话里给「去登录」按钮（新标签页打开），登录后回来点「重试」。
 - 接口地址误填成完整请求路径（`…/v1/messages`、`…/v1/responses`、`…/v1/chat/completions`）时会自动去掉；网关没有 `/v1/models` 时「获取列表」会失败，手填模型名即可。
 
+安全响应头（只加在 HTML 上）：
+
+- `--csp enforce|report-only|off`：默认 `enforce`。`script-src 'self'`（不许内联和外站脚本）；`frame-ancestors` / `frame-src` 只放行本站和 `--allow-origin`（别的站点嵌不了智能体，智能体也只嵌允许的业务页）；`img-src 'self' data: blob:`（模型诱导渲染外站图片带出数据的路子走不通）；`object-src 'none'`、`base-uri 'none'`。想先观察再强制，用 `report-only`，违规只在浏览器控制台报。
+- `--allow-connect <origin,...>`：浏览器允许连接的地址（模型网关、MCP 服务器）。给了就只放行这些、本站和 `--llm-url`，用户在设置里填别的地址会被浏览器拦下；不给则连接不限。它防的是页面被注入后把数据发去别处，不替代网络层的出口管控。
+- 隔离按 origin 生效：智能体要用独立的 origin，不要和其它应用共用（同 origin 的其它页面不受这份 CSP 约束）。业务页自己的 CSP 要允许从智能体 origin 加载 `page-sdk.js`（`script-src`），并允许嵌入它（`frame-src`）。
+
 ### MCP 服务器
 
 控制台的设置里有「MCP 服务器」一节：填地址（Streamable HTTP）、请求头（每行 `Name: value`，例如 `Authorization: Bearer …`）、调用确认方式，点「测试连接」看工具清单。启用的服务器，工具会以 `mcp_<名称>__<工具>` 出现在下一轮对话里。浏览器直接连服务器，不经 MindWire 转发。
@@ -307,6 +313,8 @@ C 面板：业务页 ──iframe──▶ agent 页（侧栏）    MindWire.ini
 - 智能体同样只理会自己嵌入或打开的窗口，以及自己的 parent 和 opener，并校验 origin。回复只认发往的那个窗口。
 - `sideEffect: 'write'` 默认先审批，审批卡显示在智能体窗口；3 秒内没有 ack 就不执行。
 - 页面返回内容写进 DOM 一律用 `textContent`，模型给的文本不拼成 HTML。
+- `mindwire-serve` 默认带 CSP：只执行本站脚本、只能被允许的业务页嵌入、可选的连接白名单（`--allow-connect`），见「自己的部署」。
+- 浏览器里的这些控制防的是第三方（恶意站点、注入的脚本、提示词注入），挡不住用户自己改浏览器。要对用户本人生效的管控（可用模型、敏感数据、审计）放在服务端：模型网关、MCP 代理、网络出口；业务权限始终由业务后端鉴权。
 - MCP 工具的描述和返回内容都来自外部服务器，工具描述里注明「只作资料」；写类工具默认先确认。只启用你信任的服务器。
 - 主要残余风险：被授权的业务页本身被 XSS 攻破后，可以冒充页面给智能体回假数据。这属于页面自身的安全问题。
 
