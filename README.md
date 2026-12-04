@@ -236,7 +236,7 @@ mindwire-serve --public-origin https://agents.example.com --base /mindwire \
 
 - `--csp enforce|report-only|off`：默认 `enforce`。`script-src 'self'`（不许内联和外站脚本）；`frame-ancestors` / `frame-src` 只放行本站和 `--allow-origin`（别的站点嵌不了智能体，智能体也只嵌允许的业务页）；`img-src 'self' data: blob:`（模型诱导渲染外站图片带出数据的路子走不通）；`object-src 'none'`、`base-uri 'none'`。想先观察再强制，用 `report-only`，违规只在浏览器控制台报。
 - `--allow-connect <origin,...>`：浏览器允许连接的地址（模型网关、MCP 服务器）。给了就只放行这些、本站和 `--llm-url`，用户在设置里填别的地址会被浏览器拦下；不给则连接不限。它防的是页面被注入后把数据发去别处，不替代网络层的出口管控。
-- `--security-probe block|warn|off`：浏览器安全探测，默认 `block`。启动时在 sandbox iframe 里读本站文件，读得到说明同源策略被关掉了（例如 `--disable-web-security`），这时整页换成说明、不提供服务；`warn` 只在对话里提示。它只测得出同源策略，测不出沙箱、站点隔离是否被关，也能被懂行的用户绕过：是发现并拒绝的检测手段，不是强制控制。
+- `--security-probe block|warn|off`：浏览器安全探测，默认 `block`。启动时在 sandbox iframe 里读本站文件，读得到说明同源策略被关掉了（例如 `--disable-web-security`），这时整页换成说明、不提供服务。探测没完成（脚本没加载、超时）同样按不安全处理，页面给「重新检测」，否则屏蔽一个请求就能跳过检测。`warn` 只在对话里提示。它是门槛，不是强制：只测得出同源策略，测不出沙箱、站点隔离是否被关；检测本身在浏览器里执行，刻意修改脚本仍可规避。
 
 部署方统一管控（用户在设置里改不了）：
 
@@ -340,7 +340,7 @@ C 面板：业务页 ──iframe──▶ agent 页（侧栏）    MindWire.ini
 - 智能体只能调用业务页登记的技能，拿不到用户的全部权限；能做什么、能看到哪些字段，由业务系统决定。
 - 页面返回内容写进 DOM 一律用 `textContent`，模型给的文本不拼成 HTML。
 - `mindwire-serve` 默认带 CSP：只执行本站脚本、只能被允许的业务页嵌入、可选的连接白名单（`--allow-connect`），见「自己的部署」。
-- 控制台启动时探测同源策略是否被关掉，被关掉就不提供服务（`--security-probe`）。
+- 控制台启动时探测同源策略是否被关掉，被关掉或没能完成检测就不提供服务（`--security-probe`）。
 - 部署方可以锁定模型接口和 MCP 列表（`--lock llm,mcp`）。
 - 浏览器里的这些控制防的是第三方（恶意站点、注入的脚本、提示词注入），挡不住用户自己改浏览器。要对用户本人生效的管控（可用模型、敏感数据、审计）放在服务端：模型网关、MCP 代理、网络出口；业务权限始终由业务后端鉴权。
 - MCP 工具的描述和返回内容都来自外部服务器，工具描述里注明「只作资料」；写类工具默认先确认。只启用你信任的服务器。
