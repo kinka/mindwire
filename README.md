@@ -247,6 +247,14 @@ mindwire-serve --public-origin https://agents.example.com --base /mindwire \
 
 - 隔离按 origin 生效：智能体要用独立的 origin，不要和其它应用共用（同 origin 的其它页面不受这份 CSP 约束）。业务页自己的 CSP 要允许从智能体 origin 加载 `page-sdk.js`（`script-src`），并允许嵌入它（`frame-src`）。
 
+部署检查清单：
+
+- **独立 origin**：见上一条。
+- **用 HTTPS 访问**：新建会话用的 `crypto.randomUUID` 只在安全上下文（HTTPS 或 localhost）里有，用 `http://内网地址` 打开控制台会报错。
+- **静态资源不带 `Access-Control-Allow-Origin`**：浏览器安全探测靠「sandbox iframe 读不到本站文件」来判断同源策略生效。前面的代理或网关如果给静态资源统一加了 `*` 或 `null`，所有用户都会被判成「同源策略已关闭」而拒绝服务。MindWire 自己不加这个头，检查代理配置即可：`curl -sI https://<智能体域名>/<base>/icon.svg | grep -i access-control` 应当没有输出。
+- **跨域业务接口放行请求头**：页面动作把 `ctx.headers`（`x-mindwire-source` / `-call` / `-confirmed`）带到业务接口上时，如果接口和业务页不同源，浏览器会先发预检请求，接口的 `Access-Control-Allow-Headers` 要放行这几个头，否则请求会被拦下。同源接口不受影响。
+- **浏览器要求**：Chrome / Edge 98+、Firefox 104+、Safari 16.4+（含 iOS）。发布前用 `bun run compat` 按 MDN 兼容数据扫描构建产物，超出这个范围就失败。自己打包的控制台也能复用：`import { checkCompat } from '@kinka/mindwire/compat'`（Bun）。这是兜底检查，不能代替在目标浏览器上实测。
+
 ### MCP 服务器
 
 控制台的设置里有「MCP 服务器」一节：填地址（Streamable HTTP）、请求头（每行 `Name: value`，例如 `Authorization: Bearer …`）、调用确认方式，点「测试连接」看工具清单。启用的服务器，工具会以 `mcp_<名称>__<工具>` 出现在下一轮对话里。浏览器直接连服务器，不经 MindWire 转发。

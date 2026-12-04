@@ -61,6 +61,7 @@
       "import": "./dist/console/index.js"
     },
     "./build": "./scripts/build.ts",
+    "./compat": "./scripts/compat.ts",
     "./console.html": "./console.html",
     "./page-sdk.js": "./dist/page-sdk.js",
     "./dist/*": "./dist/*",
@@ -82,7 +83,8 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json && bun run scripts/build.ts",
-    "prepublishOnly": "bun run build"
+    "compat": "bun scripts/compat.ts",
+    "prepublishOnly": "bun run build && bun run compat"
   },
   "peerDependencies": {
     "@earendil-works/pi-agent-core": "^0.84.1",
