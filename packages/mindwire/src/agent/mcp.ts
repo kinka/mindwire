@@ -359,6 +359,8 @@ export class McpHub {
 }
 
 export type McpStore = {
+  /** 部署方锁定了列表：设置里不能增删、改地址和确认方式。 */
+  locked?: boolean;
   load(): McpServer[];
   save(servers: McpServer[]): void;
   /** 请求头（含令牌）存 localStorage；否则只存在本标签页 */
@@ -367,23 +369,34 @@ export type McpStore = {
 };
 
 /** 服务器列表存 localStorage；请求头按「记住」存 localStorage 或 sessionStorage，不进列表那条 JSON。 */
-export function mcpStore(options: { key?: string; presets?: McpPreset[] } = {}): McpStore {
+/**
+ * locked：部署方锁定 MCP 列表。只有 presets 里的服务器，用户不能增删、不能改地址和确认方式（不能改成「都不确认」），
+ * 只能填自己的令牌（请求头）、选择启用与否。
+ */
+export function mcpStore(options: { key?: string; presets?: McpPreset[]; locked?: boolean } = {}): McpStore {
   const key = options.key ?? 'mindwire.mcp';
   const secretKey = key + '.headers';
   const read = (storage: Storage) => { try { return JSON.parse(storage.getItem(secretKey) ?? '{}') as Record<string, string>; } catch { return {}; } };
   const state = () => { try { return JSON.parse(localStorage.getItem(key) ?? 'null') as { servers: Omit<McpServer, 'headers'>[]; remember?: boolean } | null; } catch { return null; } };
+  const presets = () => (options.presets ?? []).map((p, i): McpServer => ({
+    id: `preset-${i + 1}`, name: p.name, url: p.url, headers: '', enabled: p.enabled ?? false, approval: p.approval ?? 'writes',
+  }));
   const store: McpStore = {
+    ...(options.locked ? { locked: true } : {}),
     load() {
       const saved = state();
-      if (!saved) {
-        return (options.presets ?? []).map((p, i) => ({
-          id: `preset-${i + 1}`, name: p.name, url: p.url, headers: '', enabled: p.enabled ?? false, approval: p.approval ?? 'writes',
-        }));
+      if (options.locked) {
+        const headers = { ...read(sessionStorage), ...read(localStorage) };
+        const enabled = new Map((saved?.servers ?? []).map((s) => [s.id, s.enabled]));
+        return presets().map((p) => ({ ...p, enabled: enabled.get(p.id) ?? p.enabled, headers: headers[p.id] ?? '' }));
       }
+      if (!saved) return presets();
       const headers = { ...read(sessionStorage), ...read(localStorage) };
       return saved.servers.map((s) => ({ ...s, headers: headers[s.id] ?? '' }));
     },
-    save(servers) {
+    save(input) {
+      // 锁定时只认预置的服务器，地址和确认方式回到预置值，只留用户的启用与否和请求头
+      const servers = options.locked ? presets().flatMap((p) => { const s = input.find((x) => x.id === p.id); return s ? [{ ...p, enabled: s.enabled, headers: s.headers }] : [p]; }) : input;
       const remember = store.remember();
       localStorage.setItem(key, JSON.stringify({ remember, servers: servers.map(({ headers: _, ...rest }) => rest) }));
       const headers = Object.fromEntries(servers.filter((s) => s.headers.trim()).map((s) => [s.id, s.headers]));

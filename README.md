@@ -83,6 +83,22 @@ npx @kinka/pagewire-relay --port 8010         # MCP 中继（Node ≥ 20）
 - **面板位置和大小**：默认停靠在一侧，拖内侧边缘调宽度（默认宽度 `panel.width`）。拖标题栏可以把面板拖出来自由浮动，这时左右下三边和两个下角都能拉；拖回侧边重新停靠，双击标题栏或边缘恢复默认。位置大小记在 localStorage。标题栏在智能体的 iframe 里，按下后智能体捕获指针、把移动（屏幕坐标）逐次发给页面，由页面移动面板。
 - **返回的句柄**：`open / close / toggle / fillInput / sendInput / setContext({ pageId }) / setTheme / setScenes / addSkills / removeSkills / skills / onState / destroy`。
 
+### 写操作的约束：审批、频率上限、后端可识别
+
+页面把什么做成技能，智能体就只能做什么：它拿不到用户的全部权限，只拿到业务页登记的这些动作。写类技能还有三道约束：
+
+- **逐次审批**：`sideEffect: 'write'` 每次执行前都弹审批卡，用户点了才执行；拒绝或超时后告诉模型不要换路重试。
+- **频率上限**：`init({ writeLimit: { max, windowMs } })`，默认 1 分钟 10 次写操作，超了直接拒绝（不进审批），并让模型停下来向用户说明进度；`false` 关闭。在页面里计数，智能体改不了。审批卡管住「每一次」，这个管住「一通连续调用」。
+- **后端可识别**：handler 的 `ctx.headers` 是要随业务请求发出的请求头：`x-mindwire-source: agent`、`x-mindwire-call: <调用 id>`、`x-mindwire-confirmed: yes|no`。写成 `fetch(url, { headers: { ...ctx.headers } })`，后端就能给智能体发起的请求单独限权、限流、记审计，用调用 id 和智能体侧的会话记录对上。
+
+设计技能时的几条规则：
+
+1. 不做批量删除、批量修改类技能；需要批量时一次只处理一条，或给出明确的单次上限。
+2. 敏感字段（证件号、手机号、账户、金额明细……）在技能里就不返回，或返回前脱敏：模型看到的内容会发往模型接口。
+3. 写类技能的 `confirm` 写清对象和后果（改哪一条、从什么改成什么），不要只写「确认执行」。
+4. 只暴露这个页面上用户本来就会做的操作；跨系统、管理类的能力不做成技能。
+5. 后端按 `x-mindwire-source` 给智能体发起的请求收窄权限：人能做的，智能体不一定都要能做。
+
 ### 技能多、分模块：`addSkills`
 
 一个页面只有一个 `bizId`，只 `init` 一次；重复 `init` 返回已有实例，传入的 skills 不生效。bizId 说的是「这是哪个业务的页面」（会话绑定、面板开合、智能体 profile 的 `bizIds` 过滤、工具名前缀都按它），技能是挂在它下面的一组 skill。
@@ -220,6 +236,15 @@ mindwire-serve --public-origin https://agents.example.com --base /mindwire \
 
 - `--csp enforce|report-only|off`：默认 `enforce`。`script-src 'self'`（不许内联和外站脚本）；`frame-ancestors` / `frame-src` 只放行本站和 `--allow-origin`（别的站点嵌不了智能体，智能体也只嵌允许的业务页）；`img-src 'self' data: blob:`（模型诱导渲染外站图片带出数据的路子走不通）；`object-src 'none'`、`base-uri 'none'`。想先观察再强制，用 `report-only`，违规只在浏览器控制台报。
 - `--allow-connect <origin,...>`：浏览器允许连接的地址（模型网关、MCP 服务器）。给了就只放行这些、本站和 `--llm-url`，用户在设置里填别的地址会被浏览器拦下；不给则连接不限。它防的是页面被注入后把数据发去别处，不替代网络层的出口管控。
+- `--security-probe block|warn|off`：浏览器安全探测，默认 `block`。启动时在 sandbox iframe 里读本站文件，读得到说明同源策略被关掉了（例如 `--disable-web-security`），这时整页换成说明、不提供服务；`warn` 只在对话里提示。它只测得出同源策略，测不出沙箱、站点隔离是否被关，也能被懂行的用户绕过：是发现并拒绝的检测手段，不是强制控制。
+
+部署方统一管控（用户在设置里改不了）：
+
+- `--lock llm`：接口类型、地址、模型固定为 `--llm-*` 给的值，用户只能填自己的 Key。
+- `--lock mcp`：只能用 `--mcp 名称=地址` 预置的服务器，不能增删、不能改地址和调用确认方式；没给 `--mcp` 就是不开放 MCP。`--mcp` 的地址会自动加进 `--allow-connect`。
+- 自己写控制台入口时对应 `startConsole({ ..., managed: { llm: true, mcp: true }, securityProbe: 'block' })`。
+- 这些是界面和本地设置层面的约束，挡误操作和普通用户；要对所有人强制，还得在服务端：模型只经网关（模型白名单、敏感数据识别、审计）、MCP 走代理、网络出口只放行网关和代理。
+
 - 隔离按 origin 生效：智能体要用独立的 origin，不要和其它应用共用（同 origin 的其它页面不受这份 CSP 约束）。业务页自己的 CSP 要允许从智能体 origin 加载 `page-sdk.js`（`script-src`），并允许嵌入它（`frame-src`）。
 
 ### MCP 服务器
@@ -311,9 +336,12 @@ C 面板：业务页 ──iframe──▶ agent 页（侧栏）    MindWire.ini
 
 - 页面只理会结构关系上的对端（parent、opener、本页嵌的 iframe），并且要求它们的 origin 在 `allowOrigins` 里。同一浏览器里其它标签页的脚本拿不到这些窗口引用。
 - 智能体同样只理会自己嵌入或打开的窗口，以及自己的 parent 和 opener，并校验 origin。回复只认发往的那个窗口。
-- `sideEffect: 'write'` 默认先审批，审批卡显示在智能体窗口；3 秒内没有 ack 就不执行。
+- `sideEffect: 'write'` 默认先审批，审批卡显示在智能体窗口；3 秒内没有 ack 就不执行。写操作有频率上限（默认 1 分钟 10 次），业务请求可带 `ctx.headers` 让后端识别智能体发起的调用。
+- 智能体只能调用业务页登记的技能，拿不到用户的全部权限；能做什么、能看到哪些字段，由业务系统决定。
 - 页面返回内容写进 DOM 一律用 `textContent`，模型给的文本不拼成 HTML。
 - `mindwire-serve` 默认带 CSP：只执行本站脚本、只能被允许的业务页嵌入、可选的连接白名单（`--allow-connect`），见「自己的部署」。
+- 控制台启动时探测同源策略是否被关掉，被关掉就不提供服务（`--security-probe`）。
+- 部署方可以锁定模型接口和 MCP 列表（`--lock llm,mcp`）。
 - 浏览器里的这些控制防的是第三方（恶意站点、注入的脚本、提示词注入），挡不住用户自己改浏览器。要对用户本人生效的管控（可用模型、敏感数据、审计）放在服务端：模型网关、MCP 代理、网络出口；业务权限始终由业务后端鉴权。
 - MCP 工具的描述和返回内容都来自外部服务器，工具描述里注明「只作资料」；写类工具默认先确认。只启用你信任的服务器。
 - 主要残余风险：被授权的业务页本身被 XSS 攻破后，可以冒充页面给智能体回假数据。这属于页面自身的安全问题。

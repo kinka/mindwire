@@ -34,6 +34,8 @@ export type SettingsUIOptions<S extends models.Settings> = {
   preferredModel?(ids: string[]): string | undefined;
   /** 设置生效后（重画用量条等） */
   onApply?(s: S): void;
+  /** 部署方锁定的字段（例如 api、baseUrl、model）：表单里只读，旁边给说明 */
+  locked?: { fields: string[]; note: string };
 };
 
 const secret = (name: string, placeholder: string) => h('input', { name, class: 'mw-secret', autocomplete: 'off', spellcheck: false, autocapitalize: 'off', placeholder, 'data-1p-ignore': '', 'data-lpignore': 'true' });
@@ -128,6 +130,10 @@ export class SettingsUI<S extends models.Settings> {
       if (el.type === 'checkbox') el.checked = !!v; else el.value = String(v);
     }
     for (const section of this.o.sections ?? []) section.fill?.(s);
+    for (const name of this.o.locked?.fields ?? []) {
+      const el = this.field(name) as HTMLInputElement | HTMLSelectElement | undefined;
+      if (el) { el.disabled = true; el.title = this.o.locked!.note; }
+    }
     this.field('apiKey').placeholder = s.loginAuth ? '可不填：不填就用你在接口站点的登录态' : '只保存在这个浏览器里';
     this.showBase();
   }
@@ -202,6 +208,7 @@ export class SettingsUI<S extends models.Settings> {
     this.guide.querySelector('.mw-guide-key-note')!.textContent = (target ? `用于 ${target}。` : '') + (s.loginAuth ? '不填就用你在该站点的登录态。' : '');
     this.gfield('apiKey').placeholder = s.loginAuth ? '可不填' : '必填';
     for (const name of ['baseUrl', 'apiKey', 'model'] as const) this.gfield(name).value = s[name];
+    for (const name of this.o.locked?.fields ?? []) { const el = this.gfield(name); if (el) el.disabled = true; }
     if (s.remember) this.gfield('remember').checked = true;
     for (const section of this.o.guideSections ?? []) section.fill?.(s);
     this.fill();

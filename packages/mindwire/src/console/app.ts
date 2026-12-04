@@ -17,6 +17,7 @@ import { h } from '../chat/dom.ts';
 import { ICONS } from '../chat/icons.ts';
 import { mcpSection } from '../chat/mcp.ts';
 import { cleanScenes, cleanTheme } from '../core/theme.ts';
+import { PROBE_BLOCKED, probeWebSecurity } from './probe.ts';
 import type { AgentState, DomainInfo, PageState } from '../core/wire.ts';
 
 /** 插件拿到的东西。 */
@@ -64,6 +65,18 @@ export type ConsoleConfig = {
   llm?: { baseUrl?: string; api?: models.ApiKind; model?: string; loginAuth?: boolean; loginUrl?: string };
   /** 部署方预置的 MCP 服务器（不含令牌）：用户没保存过 MCP 设置时作为初始列表，令牌由用户在设置里填 */
   mcpServers?: McpPreset[];
+  /**
+   * 部署方锁定、用户在设置里改不了的部分：
+   * llm —— 接口类型、地址、模型固定为上面 llm 给的值（用户只填自己的 Key）；
+   * mcp —— 只能用 mcpServers 里的服务器，不能增删、不能改地址和确认方式（没给 mcpServers 就是不开放 MCP）。
+   * 这是界面和本地设置层面的约束，挡误操作和普通用户；强制的一层在服务端（模型网关、MCP 代理、出口白名单）。
+   */
+  managed?: { llm?: boolean; mcp?: boolean };
+  /**
+   * 浏览器安全探测（见 probe.ts）：启动时检查同源策略是否被关掉。
+   * block（默认）—— 被关掉就不提供服务；warn —— 只在对话里提示；off —— 不探测。
+   */
+  securityProbe?: 'block' | 'warn' | 'off';
 };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -89,7 +102,12 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
   const { loginUrl, ...suggested } = config.llm ?? {};
   const llm = Object.fromEntries(Object.entries(suggested).filter(([, v]) => v)) as Partial<models.Settings>;
   const saved = models.settingsStore({ key: 'mindwire.settings', secrets: { apiKey: 'mindwire.key' }, defaults: { ...models.defaults, ...llm } });
-  let settings = saved.load();
+  // 锁定时这几项总是部署方的值：本地存的设置被改过也不认
+  const pinned = config.managed?.llm
+    ? { api: models.defaults.api, ...Object.fromEntries((['api', 'baseUrl', 'model', 'loginAuth'] as const).filter((k) => k in llm).map((k) => [k, llm[k]])) } as Partial<models.Settings>
+    : {};
+  const pin = (s: models.Settings): models.Settings => ({ ...s, ...pinned, ...(config.managed?.llm ? { relay: false } : {}) });
+  let settings = pin(saved.load());
   let plugins: PluginInstance[] = [];
   let chat: ChatPanel;
   const setState = (state: AgentState) => { for (const p of plugins) p.state?.(state); hub.notifyParent({ type: 'state', state }); };
@@ -101,7 +119,7 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
     },
   });
   // 远程 MCP 服务器：在设置里配置，浏览器直接连接；同一个错误只提示一次，恢复后再出错再提示
-  const mcpServers = mcpStore({ presets: config.mcpServers });
+  const mcpServers = mcpStore({ presets: config.mcpServers, locked: !!config.managed?.mcp });
   const mcpErrors = new Map<string, string>();
   const mcp = new McpHub({
     servers: () => mcpServers.load(),
@@ -134,7 +152,8 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
     placeholder: profile.placeholder,
     settings: {
       get: () => settings,
-      set: (s) => { settings = s; saved.store(s); },
+      set: (s) => { settings = pin(s); saved.store(settings); },
+      ...(Object.keys(pinned).length ? { locked: { fields: Object.keys(pinned).filter((k) => k !== 'loginAuth'), note: '本部署统一指定，不能修改' } } : {}),
       baseUrlDefault: llm.baseUrl,
       loginUrl,
       sections: [mcpSection({ store: mcpServers, hub: mcp })],
@@ -155,7 +174,8 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
     else if (event.type === 'run_end') setState(event.error || event.failed ? 'idle' : 'done');
   });
 
-  hub.addEventListener('compose', (e) => { const { text, send } = (e as ComposeEvent).detail; chat.compose(text, send); });
+  let blocked = false;
+  hub.addEventListener('compose', (e) => { if (blocked) return; const { text, send } = (e as ComposeEvent).detail; chat.compose(text, send); });
   plugins = (options.plugins ?? []).flatMap((plugin) => {
     try {
       const on = plugin.activate({ hub, config, profile, compose: (text, send) => chat.compose(text, send), notice: (text) => chat.notice(text) });
@@ -259,8 +279,20 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
     });
   }
 
+  // 启动前先探测浏览器安全机制；被关掉且要求拦截时，整页换成说明，不接会话、不发模型请求
+  const probeMode = config.securityProbe ?? 'block';
+  const probed = probeMode === 'off' ? Promise.resolve('ok' as const) : probeWebSecurity();
+  void probed.then((result) => {
+    if (result !== 'disabled') return boot();
+    console.warn('[mindwire] 浏览器同源策略已失效');
+    if (probeMode === 'warn') { chat.notice(PROBE_BLOCKED.replace('不提供服务', '不应使用'), true); return boot(); }
+    blocked = true;
+    document.body.className = 'blocked';
+    document.body.replaceChildren(h('div', { class: 'mw-blocked', role: 'alert' }, h('h2', { textContent: '无法在此浏览器中使用' }), h('p', { textContent: PROBE_BLOCKED })));
+  });
+
   // 启动：找回该接着用的会话（面板被业务页跳转重载时靠它接上）
-  void chat.boot(async () => {
+  const boot = () => chat.boot(async () => {
     const slot = (key: string) => store.useTab(`${profile.id}.${key}`);
     const owner = plugins.find((p) => p.restore);
     if (owner) return owner.restore!(runtime);

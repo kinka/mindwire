@@ -6,7 +6,7 @@ import {
   isMessage, randomId,
   type ConfirmOutcome, type Executor, type ExecutorContext, type InvokeResult, type ListToolsResult, type Message, type PageInfo, type PageState,
 } from '../core/wire.ts';
-import { skillSet, summarize, type DomainDefinition, type SkillDefinition, type SkillSet, type SkillSummary } from '../core/skills.ts';
+import { skillSet, summarize, type DomainDefinition, type SkillDefinition, type SkillSet, type SkillSummary, type WriteLimit } from '../core/skills.ts';
 
 export type ExposeOptions = {
   bizId: string;
@@ -19,6 +19,8 @@ export type ExposeOptions = {
   skills?: SkillDefinition[];
   domains?: DomainDefinition[];
   executor?: Executor;
+  /** 写操作频率上限，见 WriteLimit（默认 1 分钟 10 次）。 */
+  writeLimit?: WriteLimit;
   /** 页面状态快照（当前路由、选中的记录、筛选条件……），智能体每轮开始时拉一次附给模型。要短：只放模型判断「现在在哪、对着什么」需要的。 */
   state?: () => unknown;
   /** 由 MindWire.init 设置：本页挂了浮层面板。 */
@@ -104,7 +106,7 @@ export function exposePage(options: ExposeOptions): ExposedPage {
     return existing;
   }
   if (options.skills && options.executor) throw new Error('skills 和 executor 二选一');
-  const set: SkillSet | null = options.executor ? null : skillSet(options.skills ?? [], options.domains);
+  const set: SkillSet | null = options.executor ? null : skillSet(options.skills ?? [], options.domains, options.writeLimit !== undefined ? { writeLimit: options.writeLimit } : {});
   const executor = options.executor ?? set!.executor;
   const log = options.log ?? ((line: string) => console.debug('[mindwire]', line));
   // 第一方 sessionStorage 跨整页跳转可靠；跨站 iframe 里的 sessionStorage 不可靠，所以由页面来发这个 id
@@ -133,6 +135,7 @@ export function exposePage(options: ExposeOptions): ExposedPage {
 
   const context = (source: Window, origin: string, callId: string, signal: AbortSignal, deadline: number): ExecutorContext => ({
     bizIds: [info.bizId],
+    callId,
     signal,
     deadline,
     confirm: (spec) => new Promise<ConfirmOutcome>((resolve) => {

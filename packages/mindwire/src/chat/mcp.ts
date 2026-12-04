@@ -18,9 +18,13 @@ export function mcpSection<S extends Settings>(options: { store: McpStore; hub: 
   const list = h('div', { class: 'mw-mcp-list' });
   const remember = h('input', { type: 'checkbox' });
   const add = h('button', { type: 'button', class: 'mw-btn mw-small', textContent: '添加服务器' });
+  const locked = !!store.locked;
+  add.hidden = locked;
   const node = h('fieldset', { class: 'mw-mcp' },
     h('legend', { textContent: options.title ?? 'MCP 服务器' }),
-    h('p', { class: 'mw-hint', textContent: '浏览器直接连接（Streamable HTTP），服务器须允许本站跨域。启用后，服务器上的工具会出现在下一轮对话里。' }),
+    h('p', { class: 'mw-hint', textContent: locked
+      ? '本部署统一管理 MCP 服务器：只能用下面列出的，地址和调用确认方式由部署方设定；你可以填自己的令牌、选择是否启用。'
+      : '浏览器直接连接（Streamable HTTP），服务器须允许本站跨域。启用后，服务器上的工具会出现在下一轮对话里。' }),
     list,
     h('div', { class: 'mw-row' }, add, h('label', { class: 'mw-check' }, remember, ' 记住请求头（含令牌；否则关闭标签页即清除）')));
   let shown = '';
@@ -44,18 +48,18 @@ export function mcpSection<S extends Settings>(options: { store: McpStore; hub: 
 
   const row = (s: McpServer) => {
     const test = h('button', { type: 'button', class: 'mw-btn mw-small', textContent: '测试连接' });
-    const remove = h('button', { type: 'button', class: 'mw-btn mw-small mw-quiet', textContent: '删除' });
+    const remove = h('button', { type: 'button', class: 'mw-btn mw-small mw-quiet', textContent: '删除', hidden: locked });
     const status = h('p', { class: 'mw-msg mw-mcp-status', role: 'status' });
     const el = h('div', { class: 'mw-mcp-server', 'data-id': s.id },
       h('div', { class: 'mw-row' },
         h('label', { class: 'mw-check' }, h('input', { type: 'checkbox', name: 'mcpEnabled', checked: s.enabled }), ' 启用'),
-        h('input', { name: 'mcpName', value: s.name, placeholder: '名称，例如 cura', autocomplete: 'off', 'aria-label': 'MCP 服务器名称' }),
+        h('input', { name: 'mcpName', value: s.name, placeholder: '名称，例如 docs', autocomplete: 'off', 'aria-label': 'MCP 服务器名称', readOnly: locked }),
         remove),
-      h('label', {}, h('span', { textContent: '地址' }), h('input', { name: 'mcpUrl', value: s.url, placeholder: 'https://mcp.example.com/mcp', autocomplete: 'off', spellcheck: false })),
+      h('label', {}, h('span', { textContent: '地址' }), h('input', { name: 'mcpUrl', value: s.url, placeholder: 'https://mcp.example.com/mcp', autocomplete: 'off', spellcheck: false, readOnly: locked })),
       h('label', {}, h('span', { textContent: '请求头（每行 Name: value）' }),
         h('textarea', { name: 'mcpHeaders', class: 'mw-secret', rows: 2, value: s.headers, placeholder: 'Authorization: Bearer …', spellcheck: false, autocomplete: 'off', 'data-1p-ignore': '', 'data-lpignore': 'true' })),
       h('label', {}, h('span', { textContent: '调用确认' }),
-        h('select', { name: 'mcpApproval' }, ...APPROVALS.map(([value, text]) => h('option', { value, textContent: text, selected: value === s.approval })))),
+        h('select', { name: 'mcpApproval', disabled: locked }, ...APPROVALS.map(([value, text]) => h('option', { value, textContent: text, selected: value === s.approval })))),
       h('div', { class: 'mw-row' }, test, status));
     el.addEventListener('input', () => { delete status.dataset.tested; });
     remove.onclick = () => {
@@ -81,7 +85,7 @@ export function mcpSection<S extends Settings>(options: { store: McpStore; hub: 
   const render = () => {
     const servers = store.load();
     shown = JSON.stringify(servers);
-    list.replaceChildren(...(servers.length ? servers.map(row) : [h('p', { class: 'mw-hint mw-mcp-empty', textContent: '还没有服务器。' })]));
+    list.replaceChildren(...(servers.length ? servers.map(row) : [h('p', { class: 'mw-hint mw-mcp-empty', textContent: locked ? '本部署没有开放 MCP 服务器。' : '还没有服务器。' })]));
     remember.checked = store.remember();
   };
 

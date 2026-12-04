@@ -10,6 +10,7 @@
 //         [--dist ./dist] [--allow-origin https://biz.example.com ...] [--agents default,other] [--mount /demo/=./demo-dist]
 //         [--llm-url https://gateway.example.com/] [--llm-api anthropic-messages] [--llm-model <模型名>] [--llm-login] [--llm-login-url <登录页>]
 //         [--csp enforce|report-only|off] [--allow-connect https://gateway.example.com,https://mcp.example.com]
+//         [--mcp 名称=https://mcp.example.com/mcp ...] [--lock llm,mcp] [--security-probe block|warn|off]
 // 反向代理用「去掉 <base> 前缀」的方式转进来（nginx: proxy_pass http://host:port/;）。
 import { parseArgs } from 'node:util';
 import { extname, join, normalize, resolve } from 'node:path';
@@ -38,6 +39,12 @@ const { values } = parseArgs({
     csp: { type: 'string', default: 'enforce' },
     // 浏览器允许连接的 origin（模型网关、MCP 服务器）。给了就只放行这些 + 自己 + --llm-url；不给则不限制连接
     'allow-connect': { type: 'string', multiple: true, default: [] },
+    // 预置的 MCP 服务器：名称=地址（可多次给出）；令牌由用户在设置里填
+    mcp: { type: 'string', multiple: true, default: [] },
+    // 锁定，用户在设置里改不了：llm（接口类型、地址、模型）、mcp（只能用 --mcp 给的；不给就是不开放 MCP）
+    lock: { type: 'string', multiple: true, default: [] },
+    // 浏览器安全探测：同源策略被关掉时 block（默认，不提供服务）/ warn（只提示）/ off
+    'security-probe': { type: 'string', default: 'block' },
   },
 });
 
@@ -61,6 +68,20 @@ const APIS = ['anthropic-messages', 'openai-responses', 'openai-completions'];
 if (values['llm-api'] && !APIS.includes(values['llm-api'])) { console.error(`--llm-api 只能是 ${APIS.join(' / ')}`); process.exit(1); }
 const llm = Object.fromEntries(Object.entries({ baseUrl: values['llm-url'], api: values['llm-api'], model: values['llm-model'], loginAuth: values['llm-login'], loginUrl: values['llm-login-url'] }).filter(([, v]) => v));
 if (Object.keys(llm).length) Object.assign(config, { llm });
+const mcpServers = values.mcp!.map((m) => {
+  const at = m.indexOf('=');
+  if (at < 1) { console.error(`--mcp 格式是 名称=地址：${m}`); process.exit(1); }
+  return { name: m.slice(0, at).trim(), url: m.slice(at + 1).trim(), enabled: true };
+});
+if (mcpServers.length) Object.assign(config, { mcpServers });
+const LOCKS = ['llm', 'mcp'];
+const locks = list(values.lock!);
+for (const l of locks) if (!LOCKS.includes(l)) { console.error(`--lock 只能是 ${LOCKS.join(' / ')}`); process.exit(1); }
+if (locks.includes('llm') && !values['llm-url']) { console.error('--lock llm 需要同时给 --llm-url（锁定到哪个接口）'); process.exit(1); }
+if (locks.length) Object.assign(config, { managed: Object.fromEntries(locks.map((l) => [l, true])) });
+const PROBES = ['block', 'warn', 'off'];
+if (!PROBES.includes(values['security-probe']!)) { console.error(`--security-probe 只能是 ${PROBES.join(' / ')}`); process.exit(1); }
+if (values['security-probe'] !== 'block') Object.assign(config, { securityProbe: values['security-probe'] });
 const mounts = values.mount!.map((m) => {
   const at = m.indexOf('=');
   if (at < 1) throw new Error(`--mount 格式是 /路径/=目录：${m}`);
@@ -75,7 +96,7 @@ const CSP_MODES = ['enforce', 'report-only', 'off'];
 if (!CSP_MODES.includes(values.csp!)) { console.error(`--csp 只能是 ${CSP_MODES.join(' / ')}`); process.exit(1); }
 const originOf = (url: string) => { try { return new URL(url).origin; } catch { console.error(`不是有效地址：${url}`); process.exit(1); } };
 const connect = list(values['allow-connect']!).map(originOf);
-const connectSrc = connect.length ? ["'self'", ...new Set([...(values['llm-url'] ? [originOf(values['llm-url'])] : []), ...connect])] : ['*'];
+const connectSrc = connect.length ? ["'self'", ...new Set([...(values['llm-url'] ? [originOf(values['llm-url'])] : []), ...mcpServers.map((m) => originOf(m.url)), ...connect])] : ['*'];
 const frames = ["'self'", ...allowOrigins.filter((o) => o !== origin)].join(' ');
 const csp = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
@@ -120,4 +141,5 @@ Bun.serve({
   },
 });
 console.log(`mindwire  ${origin}${base}/  →  ${values.host}:${port}${mounts.map((m) => `\n  ${m.path} → ${m.dir}`).join('')}`);
+console.log(`  锁定 ${locks.join(', ') || '无'}，浏览器安全探测 ${values['security-probe']}${mcpServers.length ? `，MCP ${mcpServers.map((m) => m.name).join(', ')}` : ''}`);
 console.log(`  CSP ${values.csp}${values.csp === 'off' ? '' : `，连接${connect.length ? `只许 ${connectSrc.slice(1).join(' ') || '本站'}` : '不限（--allow-connect 可收紧）'}`}`);

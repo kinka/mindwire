@@ -24,6 +24,15 @@ export type ActionContext = {
   /** 调用方截止时间（Unix 毫秒）。 */
   deadline: number;
   source: 'mindwire';
+  /** 这次调用的 id（智能体发起调用时生成），写进业务后端日志，和智能体侧的会话记录对得上。 */
+  callId: string;
+  /** 这次调用前用户有没有在审批卡上点确认（handler 自己调 ctx.confirm 的，以 handler 里的结果为准）。 */
+  confirmed: boolean;
+  /**
+   * 发给业务后端的请求头：标明「这是智能体发起的」，后端据此单独限权、限流、记审计。
+   * fetch(url, { headers: { ...ctx.headers, ... } })
+   */
+  headers: Record<string, string>;
 };
 
 export type ActionResult = {
@@ -76,6 +85,16 @@ export type SkillDefinition = {
   state?: () => unknown;
   actions: Record<string, SkillAction>;
 };
+
+/**
+ * 写操作频率上限（本页内计数，智能体改不了）：windowMs 内最多 max 次写操作，超了直接拒绝、不进审批。
+ * 默认 1 分钟 10 次；false 关闭。审批卡挡的是「每一次」，这个挡的是「一通连续调用」。
+ */
+export type WriteLimit = { max: number; windowMs: number } | false;
+export const DEFAULT_WRITE_LIMIT = { max: 10, windowMs: 60_000 };
+
+/** 智能体发起的请求带的请求头名。 */
+export const AGENT_HEADERS = { source: 'x-mindwire-source', call: 'x-mindwire-call', confirmed: 'x-mindwire-confirmed' } as const;
 
 /** 调试用的技能清单：MindWire.skills() / page.skills()。 */
 export type SkillSummary = {
@@ -206,9 +225,9 @@ export function validateSkills(skills: SkillDefinition[], domains: DomainDefinit
 }
 
 /** per-skill 展开：一个技能一个工具，action 做 enum。参数说明进 description，不放顶层 oneOf（Anthropic 不收）。 */
-export function skillsExecutor(skills: SkillDefinition[], domains: DomainDefinition[] = []): Executor {
+export function skillsExecutor(skills: SkillDefinition[], domains: DomainDefinition[] = [], options: { writeLimit?: WriteLimit } = {}): Executor {
   validateSkills(skills, domains);
-  return executorOver(() => skills, domains);
+  return executorOver(() => skills, domains, options.writeLimit);
 }
 
 /**
@@ -227,7 +246,7 @@ export type SkillSet = {
   executor: Executor;
 };
 
-export function skillSet(initial: SkillDefinition[] = [], domains: DomainDefinition[] = [], options: { owner?: string } = {}): SkillSet {
+export function skillSet(initial: SkillDefinition[] = [], domains: DomainDefinition[] = [], options: { owner?: string; writeLimit?: WriteLimit } = {}): SkillSet {
   validateSkills(initial, domains);
   let skills = [...initial];
   const owners = new WeakMap<SkillDefinition, string>();
@@ -268,7 +287,7 @@ export function skillSet(initial: SkillDefinition[] = [], domains: DomainDefinit
     list: () => [...skills],
     summary: () => skills.map((s) => summarize(s, owners.get(s))),
     onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },
-    executor: executorOver(() => skills, domains),
+    executor: executorOver(() => skills, domains, options.writeLimit),
   };
 }
 
@@ -300,8 +319,15 @@ async function skillStates(skills: SkillDefinition[]): Promise<Record<string, un
   return found.length ? Object.fromEntries(found) : undefined;
 }
 
-function executorOver(current: () => SkillDefinition[], domains: DomainDefinition[]): Executor {
+function executorOver(current: () => SkillDefinition[], domains: DomainDefinition[], writeLimit: WriteLimit = DEFAULT_WRITE_LIMIT): Executor {
   const domainIds = new Set(domains.map((d) => d.id));
+  let writes: number[] = []; // 最近写操作的时间
+  const overLimit = () => {
+    if (!writeLimit) return false;
+    const now = Date.now();
+    writes = writes.filter((t) => now - t < writeLimit.windowMs);
+    return writes.length >= writeLimit.max;
+  };
   return {
     async listTools({ domain }) {
       const skills = current();
@@ -331,16 +357,26 @@ function executorOver(current: () => SkillDefinition[], domains: DomainDefinitio
       for (const key of (action.paramsSchema?.required as string[] | undefined) ?? []) {
         if (params[key] === undefined || params[key] === '') throw new Error(`${tool}.${actionName} 缺少参数 ${key}`);
       }
-      if (action.sideEffect === 'write' && action.confirm !== false) {
+      const write = action.sideEffect === 'write';
+      if (write && overLimit()) {
+        const { max, windowMs } = writeLimit as { max: number; windowMs: number };
+        throw new Error(`写操作太频繁：${Math.round(windowMs / 1000)} 秒内最多 ${max} 次，这次没有执行（未提交）。不要继续重试，先向用户说明已做了哪些、还剩哪些，请用户稍后再让你继续`);
+      }
+      let confirmed = false;
+      if (write && action.confirm !== false) {
         const spec = action.confirm ? await action.confirm(params) : {
           title: `${skill.name}：${actionName}`,
           fields: Object.entries(params).map(([label, value]) => ({ label, value: typeof value === 'string' ? value : JSON.stringify(value) })),
         };
         const outcome = await ctx.confirm(spec);
         if (outcome !== 'confirmed') return { data: notSubmitted(outcome).data };
+        confirmed = true;
       }
       ctx.signal.throwIfAborted();
-      const actionCtx: ActionContext = { signal: ctx.signal, confirm: ctx.confirm, requestConfirm: ctx.confirm, deadline: ctx.deadline, source: 'mindwire' };
+      if (write) writes.push(Date.now());
+      const callId = ctx.callId ?? '';
+      const headers = { [AGENT_HEADERS.source]: 'agent', ...(callId ? { [AGENT_HEADERS.call]: callId } : {}), [AGENT_HEADERS.confirmed]: confirmed ? 'yes' : 'no' };
+      const actionCtx: ActionContext = { signal: ctx.signal, confirm: ctx.confirm, requestConfirm: ctx.confirm, deadline: ctx.deadline, source: 'mindwire', callId, confirmed, headers };
       return settle(tool, actionName, await action.handler(params, actionCtx));
     },
   };
