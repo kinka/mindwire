@@ -9,6 +9,7 @@
 // 用法：mindwire-serve --public-origin https://agents.example.com --base /mindwire \
 //         [--dist ./dist] [--allow-origin https://biz.example.com ...] [--agents default,other] [--mount /demo/=./demo-dist]
 //         [--llm-url https://gateway.example.com/] [--llm-api anthropic-messages] [--llm-model <模型名>] [--llm-login] [--llm-login-url <登录页>]
+//         [--csp enforce|report-only|off] [--allow-connect https://gateway.example.com,https://mcp.example.com]
 // 反向代理用「去掉 <base> 前缀」的方式转进来（nginx: proxy_pass http://host:port/;）。
 import { parseArgs } from 'node:util';
 import { extname, join, normalize, resolve } from 'node:path';
@@ -33,6 +34,10 @@ const { values } = parseArgs({
     'llm-login': { type: 'boolean', default: false },
     // 那个站点的登录页：用登录态请求被拒时，对话里给「去登录」
     'llm-login-url': { type: 'string', default: '' },
+    // 安全响应头 CSP：enforce（默认，拦截）/ report-only（只在控制台报违规，先观察再强制）/ off
+    csp: { type: 'string', default: 'enforce' },
+    // 浏览器允许连接的 origin（模型网关、MCP 服务器）。给了就只放行这些 + 自己 + --llm-url；不给则不限制连接
+    'allow-connect': { type: 'string', multiple: true, default: [] },
   },
 });
 
@@ -64,8 +69,23 @@ const mounts = values.mount!.map((m) => {
 });
 if (mounts.length) Object.assign(config, { defaultPage: `${origin}${base}${mounts[0]!.path}` });
 
+// CSP：脚本只能来自本站（挡 XSS 注入的内联和外站脚本）；只有允许的业务页能嵌入智能体、被智能体嵌入；
+// 图片只许本站和 data:/blob:（模型诱导渲染外站图片带出数据的路子走不通）；给了 --allow-connect 时，连接也只能去白名单。
+const CSP_MODES = ['enforce', 'report-only', 'off'];
+if (!CSP_MODES.includes(values.csp!)) { console.error(`--csp 只能是 ${CSP_MODES.join(' / ')}`); process.exit(1); }
+const originOf = (url: string) => { try { return new URL(url).origin; } catch { console.error(`不是有效地址：${url}`); process.exit(1); } };
+const connect = list(values['allow-connect']!).map(originOf);
+const connectSrc = connect.length ? ["'self'", ...new Set([...(values['llm-url'] ? [originOf(values['llm-url'])] : []), ...connect])] : ['*'];
+const frames = ["'self'", ...allowOrigins.filter((o) => o !== origin)].join(' ');
+const csp = [
+  "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
+  `connect-src ${connectSrc.join(' ')}`, `frame-src ${frames}`, `frame-ancestors ${frames}`,
+  "object-src 'none'", "base-uri 'none'", "form-action 'self'",
+].join('; ');
+const cspHeader: Record<string, string> = values.csp === 'enforce' ? { 'content-security-policy': csp } : values.csp === 'report-only' ? { 'content-security-policy-report-only': csp } : {};
+
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.map': 'application/json', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
-const headers = (type: string) => ({ 'content-type': type, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' });
+const headers = (type: string) => ({ 'content-type': type, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', ...(type.startsWith('text/html') ? cspHeader : {}) });
 const js = (body: string) => new Response(body, { headers: headers(TYPES['.js']!) });
 const sdkTag = `<script src="${origin}${base}/page-sdk.js"></script>`;
 
@@ -100,3 +120,4 @@ Bun.serve({
   },
 });
 console.log(`mindwire  ${origin}${base}/  →  ${values.host}:${port}${mounts.map((m) => `\n  ${m.path} → ${m.dir}`).join('')}`);
+console.log(`  CSP ${values.csp}${values.csp === 'off' ? '' : `，连接${connect.length ? `只许 ${connectSrc.slice(1).join(' ') || '本站'}` : '不限（--allow-connect 可收紧）'}`}`);
