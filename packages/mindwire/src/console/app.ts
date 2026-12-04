@@ -17,7 +17,7 @@ import { h } from '../chat/dom.ts';
 import { ICONS } from '../chat/icons.ts';
 import { mcpSection } from '../chat/mcp.ts';
 import { cleanScenes, cleanTheme } from '../core/theme.ts';
-import { PROBE_BLOCKED, probeWebSecurity } from './probe.ts';
+import { PROBE_BLOCKED, PROBE_UNKNOWN, probeWebSecurity } from './probe.ts';
 import type { AgentState, DomainInfo, PageState } from '../core/wire.ts';
 
 /** 插件拿到的东西。 */
@@ -74,7 +74,7 @@ export type ConsoleConfig = {
   managed?: { llm?: boolean; mcp?: boolean };
   /**
    * 浏览器安全探测（见 probe.ts）：启动时检查同源策略是否被关掉。
-   * block（默认）—— 被关掉就不提供服务；warn —— 只在对话里提示；off —— 不探测。
+   * block（默认）—— 被关掉、或没能完成检测（超时、脚本被拦）就不提供服务，后者可重新检测；warn —— 只在对话里提示；off —— 不探测。
    */
   securityProbe?: 'block' | 'warn' | 'off';
 };
@@ -279,17 +279,32 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
     });
   }
 
-  // 启动前先探测浏览器安全机制；被关掉且要求拦截时，整页换成说明，不接会话、不发模型请求
+  // 启动前先探测浏览器安全机制。block 模式下，同源策略失效、或没能完成检测都不提供服务：整页换成说明，不接会话、不发模型请求。
+  // 没完成检测按不安全处理（否则屏蔽 probe.js 就能跳过），给「重新检测」应对网络慢；重试成功就换回原页面照常启动。
   const probeMode = config.securityProbe ?? 'block';
-  const probed = probeMode === 'off' ? Promise.resolve('ok' as const) : probeWebSecurity();
-  void probed.then((result) => {
-    if (result !== 'disabled') return boot();
-    console.warn('[mindwire] 浏览器同源策略已失效');
-    if (probeMode === 'warn') { chat.notice(PROBE_BLOCKED.replace('不提供服务', '不应使用'), true); return boot(); }
+  const page = [...document.body.childNodes];
+  const pageClass = document.body.className;
+  const refuse = (title: string, text: string, retry?: () => void) => {
     blocked = true;
     document.body.className = 'blocked';
-    document.body.replaceChildren(h('div', { class: 'mw-blocked', role: 'alert' }, h('h2', { textContent: '无法在此浏览器中使用' }), h('p', { textContent: PROBE_BLOCKED })));
-  });
+    document.body.replaceChildren(h('div', { class: 'mw-blocked', role: 'alert' },
+      h('h2', { textContent: title }), h('p', { textContent: text }),
+      ...(retry ? [h('button', { type: 'button', textContent: '重新检测', onclick: retry })] : [])));
+  };
+  const probe = (timeout?: number) => {
+    const probed = probeMode === 'off' ? Promise.resolve('ok' as const) : probeWebSecurity(timeout ? { timeout } : {});
+    void probed.then((result) => {
+      if (result === 'ok') {
+        if (blocked) { blocked = false; document.body.className = pageClass; document.body.replaceChildren(...page); }
+        return boot();
+      }
+      console.warn(result === 'disabled' ? '[mindwire] 浏览器同源策略已失效' : '[mindwire] 浏览器安全检测没有完成');
+      if (probeMode === 'warn') { chat.notice((result === 'disabled' ? PROBE_BLOCKED : PROBE_UNKNOWN).replace(/不提供服务|暂不提供服务/, '不应使用'), true); return boot(); }
+      if (result === 'disabled') return refuse('无法在此浏览器中使用', PROBE_BLOCKED);
+      refuse('无法确认浏览器的安全状态', PROBE_UNKNOWN, () => { refuse('正在重新检测…', '请稍候。'); probe(8000); });
+    });
+  };
+  probe();
 
   // 启动：找回该接着用的会话（面板被业务页跳转重载时靠它接上）
   const boot = () => chat.boot(async () => {
