@@ -4,7 +4,7 @@
 // 方便已有页面 SDK 的技能定义原样交给 MindWire.init。
 import {
   CONFIRM_TIMEOUT_ERROR, CONFIRM_UNAVAILABLE_ERROR, REJECTED_ERROR,
-  type ConfirmOutcome, type ConfirmSpec, type ContentBlock, type Executor, type InvokeResult, type JsonSchema, type ToolDefinition,
+  type ConfirmOutcome, type ConfirmSpec, type ContentBlock, type Executor, type InvokeResult, type JsonSchema, type PageState, type ToolDefinition,
 } from './wire.ts';
 
 export type SideEffect = 'none' | 'navigation' | 'ui' | 'write';
@@ -52,8 +52,13 @@ export type ActionDefinition = {
   params?: Record<string, string>;
   /** 只对 write 生效：返回审批卡内容；false 表示 handler 自己调 ctx.confirm（先把参数解析成真实对象再审批）。 */
   confirm?: false | ((params: Record<string, unknown>) => ConfirmSpec | Promise<ConfirmSpec>);
+  /** 当前能不能用，每次列工具、调用时现算：false 不给模型看；字符串是暂不可用的原因（模型看得到，调用会被拒）。 */
+  available?: Availability;
   handler: ActionHandler;
 };
+
+/** true 可用；false 隐藏；字符串表示暂不可用及原因。函数抛错按暂不可用处理，原因是错误信息。 */
+export type Availability = () => boolean | string;
 
 /** 裸 handler 等价于 { handler, sideEffect: 'none' }。 */
 export type SkillAction = ActionHandler | ActionDefinition;
@@ -65,7 +70,21 @@ export type SkillDefinition = {
   name: string;
   description: string;
   domains?: string[];
+  /** 同 ActionDefinition.available，作用于整个技能。 */
+  available?: Availability;
+  /** 这个技能相关的页面状态（当前选中的单据、筛选条件……），每轮开始时附给模型。要短，别放整张表。 */
+  state?: () => unknown;
   actions: Record<string, SkillAction>;
+};
+
+/** 调试用的技能清单：MindWire.skills() / page.skills()。 */
+export type SkillSummary = {
+  id: string;
+  name: string;
+  owner?: string;
+  domains?: string[];
+  available: boolean | string;
+  actions: { name: string; sideEffect: SideEffect; available: boolean | string }[];
 };
 
 const NAME = /^[a-zA-Z0-9_-]{1,48}$/;
@@ -107,16 +126,43 @@ function paramLines(a: ActionDefinition): { signature: string; notes: string[] }
   return { signature, notes };
 }
 
-export function describeSkill(skill: SkillDefinition): ToolDefinition {
-  const actions = Object.entries(skill.actions).map(([name, a]) => [name, define(a)] as const);
-  const lines = actions.map(([name, a]) => {
+/** 现算 available：true / false / 原因。抛错按暂不可用，原因是错误信息。 */
+export function availability(fn: Availability | undefined): boolean | string {
+  if (!fn) return true;
+  try {
+    const v = fn();
+    if (typeof v === 'string') return v.trim() || false;
+    return v !== false;
+  } catch (e) {
+    return (e as Error)?.message || String(e) || false;
+  }
+}
+
+const unavailable = (reason: string) => `【暂不可用：${reason}】`;
+
+/** 技能当前对模型可见的样子；整个技能或全部 action 都是 false 时返回 null（不列出）。 */
+export function describeSkill(skill: SkillDefinition): ToolDefinition;
+export function describeSkill(skill: SkillDefinition, options: { live: true }): ToolDefinition | null;
+export function describeSkill(skill: SkillDefinition, options?: { live: true }): ToolDefinition | null {
+  const live = !!options?.live;
+  const skillAvail = live ? availability(skill.available) : true;
+  if (skillAvail === false) return null;
+  const actions = Object.entries(skill.actions)
+    .map(([name, a]) => [name, define(a)] as const)
+    .map(([name, a]) => [name, a, live ? availability(a.available) : true] as const)
+    .filter(([, , avail]) => avail !== false);
+  if (live && !actions.length) return null;
+  const lines = actions.map(([name, a, avail]) => {
     const { signature, notes } = paramLines(a);
-    return [`- ${name}(${signature})：${a.description ?? ''}${EFFECT[a.sideEffect ?? 'none'] ?? ''}`, ...notes].join('\n');
+    const tag = typeof avail === 'string' ? unavailable(avail) : '';
+    return [`- ${name}(${signature})：${a.description ?? ''}${EFFECT[a.sideEffect ?? 'none'] ?? ''}${tag}`, ...notes].join('\n');
   });
+  const head = typeof skillAvail === 'string' ? `${unavailable(skillAvail)}${skill.description}` : skill.description;
   return {
     name: skill.id,
     title: skill.name,
-    description: `${skill.description}\nactions:\n${lines.join('\n')}`,
+    description: `${head}\nactions:\n${lines.join('\n')}`,
+    ...(skill.domains?.length ? { domains: [...skill.domains] } : {}),
     inputSchema: {
       type: 'object',
       required: ['action'],
@@ -162,23 +208,125 @@ export function validateSkills(skills: SkillDefinition[], domains: DomainDefinit
 /** per-skill 展开：一个技能一个工具，action 做 enum。参数说明进 description，不放顶层 oneOf（Anthropic 不收）。 */
 export function skillsExecutor(skills: SkillDefinition[], domains: DomainDefinition[] = []): Executor {
   validateSkills(skills, domains);
+  return executorOver(() => skills, domains);
+}
+
+/**
+ * 可增删的技能集合：复杂页面里各模块（路由、组件、微前端子应用）各自登记自己的技能，卸载时注销。
+ * add 返回的注销函数只撤掉它自己登记的那几个对象：同一个 id 后来被别人重新登记，旧的注销函数不会误删。
+ */
+export type SkillSet = {
+  /** owner：登记者的名字（模块名），出现在重复报错和调试清单里，方便查是谁登记的。 */
+  add(skills: SkillDefinition | SkillDefinition[], options?: { owner?: string }): () => void;
+  remove(ids: string | string[]): void;
+  list(): SkillDefinition[];
+  /** 调试清单：每个技能的登记者、当前可用性、各 action。 */
+  summary(): SkillSummary[];
+  /** 技能有增删时回调（同一轮事件里的多次增删合并成一次）。 */
+  onChange(listener: () => void): () => void;
+  executor: Executor;
+};
+
+export function skillSet(initial: SkillDefinition[] = [], domains: DomainDefinition[] = [], options: { owner?: string } = {}): SkillSet {
+  validateSkills(initial, domains);
+  let skills = [...initial];
+  const owners = new WeakMap<SkillDefinition, string>();
+  if (options.owner) for (const s of initial) owners.set(s, options.owner);
+  const listeners = new Set<() => void>();
+  let queued = false;
+  const changed = () => {
+    if (queued) return;
+    queued = true;
+    queueMicrotask(() => { queued = false; for (const l of listeners) l(); });
+  };
+  return {
+    add(input, { owner } = {}) {
+      const added = Array.isArray(input) ? input : [input];
+      if (!added.length) return () => {};
+      for (const s of added) {
+        const taken = skills.find((t) => t.id === s?.id);
+        if (!taken) continue;
+        const by = owners.get(taken);
+        throw new Error(`skill id 重复：${s.id} 已经${by ? `被「${by}」` : ''}登记过${owner ? `（这次是「${owner}」）` : ''}；同一页面里各模块的 skill id 要互不相同（建议加模块前缀），或先注销旧的`);
+      }
+      validateSkills([...skills, ...added], domains);
+      if (owner) for (const s of added) owners.set(s, owner);
+      skills = [...skills, ...added];
+      changed();
+      return () => {
+        const before = skills.length;
+        skills = skills.filter((s) => !added.includes(s));
+        if (skills.length !== before) changed();
+      };
+    },
+    remove(ids) {
+      const drop = new Set(Array.isArray(ids) ? ids : [ids]);
+      const before = skills.length;
+      skills = skills.filter((s) => !drop.has(s.id));
+      if (skills.length !== before) changed();
+    },
+    list: () => [...skills],
+    summary: () => skills.map((s) => summarize(s, owners.get(s))),
+    onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+    executor: executorOver(() => skills, domains),
+  };
+}
+
+export function summarize(skill: SkillDefinition, owner?: string): SkillSummary {
+  return {
+    id: skill.id,
+    name: skill.name,
+    ...(owner ? { owner } : {}),
+    ...(skill.domains?.length ? { domains: [...skill.domains] } : {}),
+    available: availability(skill.available),
+    actions: Object.entries(skill.actions).map(([name, raw]) => {
+      const a = define(raw);
+      return { name, sideEffect: a.sideEffect ?? 'none', available: availability(a.available) };
+    }),
+  };
+}
+
+/** 技能自带的状态快照；抛错的记成 { error }，不影响别的。 */
+async function skillStates(skills: SkillDefinition[]): Promise<Record<string, unknown> | undefined> {
+  const entries = await Promise.all(skills.filter((s) => s.state).map(async (s): Promise<[string, unknown] | null> => {
+    try {
+      const value: unknown = await s.state!();
+      return value === undefined ? null : [s.id, value];
+    } catch (e) {
+      return [s.id, { error: (e as Error)?.message || String(e) }];
+    }
+  }));
+  const found = entries.filter((e) => e !== null);
+  return found.length ? Object.fromEntries(found) : undefined;
+}
+
+function executorOver(current: () => SkillDefinition[], domains: DomainDefinition[]): Executor {
   const domainIds = new Set(domains.map((d) => d.id));
   return {
-    listTools({ domain }) {
+    async listTools({ domain }) {
+      const skills = current();
       if (domain && !domainIds.has(domain)) throw new Error(`未知领域 ${domain}；可用：${[...domainIds].join(', ') || '（无）'}`);
       const visible = domain ? skills.filter((s) => s.domains?.includes(domain)) : skills;
+      const tools = visible.map((s) => describeSkill(s, { live: true })).filter((t): t is ToolDefinition => !!t);
+      const states = await skillStates(visible.filter((s) => tools.some((t) => t.name === s.id)));
       return {
-        tools: visible.map(describeSkill),
-        ...(domains.length ? { domains: domains.map((d) => ({ ...d, skillCount: skills.filter((s) => s.domains?.includes(d.id)).length })) } : {}),
+        tools,
+        ...(domains.length ? { domains: domains.map((d) => ({ ...d, skillCount: tools.filter((t) => t.domains?.includes(d.id)).length })) } : {}),
+        ...(states ? { state: { skills: states } satisfies PageState } : {}),
       };
     },
     async invoke({ tool, args }, ctx) {
+      const skills = current();
       const skill = skills.find((s) => s.id === tool);
       if (!skill) throw new Error(`没有技能 ${tool}；可用：${skills.map((s) => s.id).join(', ')}`);
+      const skillAvail = availability(skill.available);
+      if (skillAvail !== true) throw new Error(`${tool} 现在不可用${typeof skillAvail === 'string' ? `：${skillAvail}` : ''}`);
       const actionName = String(args.action ?? '');
       const raw = Object.hasOwn(skill.actions, actionName) ? skill.actions[actionName] : undefined;
       if (!raw) throw new Error(`${tool} 没有 action「${actionName}」；可用：${Object.keys(skill.actions).join(', ')}`);
       const action = define(raw);
+      const actionAvail = availability(action.available);
+      if (actionAvail !== true) throw new Error(`${tool}.${actionName} 现在不可用${typeof actionAvail === 'string' ? `：${actionAvail}` : ''}`);
       const params = (args.params && typeof args.params === 'object' && !Array.isArray(args.params) ? args.params : {}) as Record<string, unknown>;
       for (const key of (action.paramsSchema?.required as string[] | undefined) ?? []) {
         if (params[key] === undefined || params[key] === '') throw new Error(`${tool}.${actionName} 缺少参数 ${key}`);

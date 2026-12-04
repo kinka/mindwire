@@ -206,6 +206,22 @@ function setup(steps: Step[], storeOptions?: Parameters<typeof memoryStore>[0], 
 }
 
 describe('AgentRuntime', () => {
+  test('page state rides along each new user message as hidden context, not on continue', async () => {
+    const page: any = { key: 'erp', info: { instance: 'i', bizId: 'erp', url: 'https://biz.example/', title: '订单' }, channel: 'iframe', origin: 'https://biz.example' };
+    const hub = {
+      list: () => [page], get: () => page,
+      async listTools() { page.tools = { tools: [], state: { page: { route: '/orders/O-1' } } }; return page.tools; },
+    } as any;
+    const { runtime, requests } = setup([{ text: '好' }], undefined, { hub });
+    await runtime.send('把这单退了');
+    const sent = requests[0]!.messages[0] as any;
+    expect(sent.content[0].text).toBe('把这单退了');
+    expect(sent.content[1].text).toStartWith('<page-context page="erp" name="订单">');
+    expect(sent.content[1].text).toContain('/orders/O-1');
+    expect(titleOf(runtime.agent.state.messages)).toBe('把这单退了');
+    expect(requests[0]!.tools!.map((t) => t.name)).toContain('page_open');
+  });
+
   test('a run sends the profile prompt and offer_next, saves the session and reports offers', async () => {
     const { runtime, store, events, requests } = setup([
       { calls: [{ id: 'c1', name: 'offer_next', arguments: { options: [{ label: '继续', message: '继续做' }] } }] },

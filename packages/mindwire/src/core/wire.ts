@@ -16,7 +16,15 @@ export type ToolDefinition = {
   description: string;
   inputSchema?: JsonSchema;
   annotations?: { readOnlyHint?: boolean; untrustedContentHint?: boolean };
+  /** MindWire 扩展：所属领域。技能多时智能体按领域收起，用到再展开。 */
+  domains?: string[];
 };
+
+/** listTools 结果里的领域目录（技能多时智能体据此收起 / 展开）。 */
+export type DomainInfo = { id: string; label: string; oneLiner: string; skillCount?: number };
+
+/** listTools 结果里的页面状态快照：页面整体的（page）和各技能带的（skills），每轮开始时附给模型。 */
+export type PageState = { page?: unknown; skills?: Record<string, unknown> };
 
 export type ContentBlock = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
 export type ListToolsResult = { tools: ToolDefinition[]; [key: string]: unknown };

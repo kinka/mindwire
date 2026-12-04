@@ -9,7 +9,7 @@
 // 技能有两种写法都收（见 core/skills.ts），已有页面 SDK 的技能定义通常可以原样传进来。
 import { exposePage, type ExposedPage } from './expose.ts';
 import { composeMessage, createPanel, type Panel, type PanelOptions } from './panel.ts';
-import type { DomainDefinition, SkillDefinition } from '../core/skills.ts';
+import type { DomainDefinition, SkillDefinition, SkillSummary } from '../core/skills.ts';
 import { cleanScenes, cleanTheme, type Scene, type ScenePlacement, type Theme } from '../core/theme.ts';
 import type { AgentState, Executor, PageInfo } from '../core/wire.ts';
 
@@ -20,6 +20,11 @@ export type InitOptions = {
   domains?: DomainDefinition[];
   /** 技能由别的运行时持有时（扩展、另一个 iframe），给结构化的执行器；和 skills 二选一。 */
   executor?: Executor;
+  /**
+   * 页面状态快照，智能体每轮开始时拉一次附给模型（模型看得到、用户界面上不显示）。
+   * 放「现在在哪、对着什么」：当前路由、选中的记录、筛选条件、表单是否有未保存的修改。要短，别放整张表。
+   */
+  state?: () => unknown;
   /** 智能体地址。默认是 page-sdk.js 所在目录，例如 https://host/mindwire/。 */
   agentUrl?: string;
   /** 用哪个智能体（MindWire 部署里的 profile id），作为 ?agent= 传给智能体。默认取脚本的 data-agent。 */
@@ -57,6 +62,12 @@ export type MindWirePage = {
   setTheme(theme: Theme): void;
   /** 换场景胶囊（整套替换，传空数组清掉）；placement 不传沿用上次。 */
   setScenes(scenes: Scene[], options?: { placement?: ScenePlacement }): void;
+  /** 追加技能（模块、路由各自登记），返回注销函数；下一轮对话起生效。也可以不拿句柄，直接用 MindWire.addSkills。 */
+  addSkills(skills: SkillDefinition | SkillDefinition[], options?: { owner?: string }): () => void;
+  /** 按 skill id 注销。 */
+  removeSkills(ids: string | string[]): void;
+  /** 调试：当前登记的技能、登记者、可用性。 */
+  skills(): SkillSummary[];
   /** 智能体运行状态（悬浮按钮表情用的同一份）。 */
   onState(listener: (state: AgentState) => void): () => void;
   destroy(): void;
@@ -77,7 +88,8 @@ export function init(options: InitOptions): MindWirePage {
   const existing = host()[MOUNTED];
   if (existing) {
     console.info(`[mindwire] 本页已经初始化过（bizId=${existing.info.bizId}），返回已有实例`
-      + (options.bizId !== existing.info.bizId ? `；要换成 bizId=${options.bizId}，用 setContext({ bizId }) 或先 destroy()` : ''));
+      + (options.bizId !== existing.info.bizId ? `；要换成 bizId=${options.bizId}，用 setContext({ bizId }) 或先 destroy()` : '')
+      + (options.skills?.length ? '；这次传入的 skills 不生效，要追加技能用 addSkills' : ''));
     return existing;
   }
   const agentUrl = new URL(options.agentUrl || scriptBase || location.href, location.href);
@@ -97,6 +109,7 @@ export function init(options: InitOptions): MindWirePage {
   const wire: ExposedPage = exposePage({
     bizId: options.bizId, pageKind: options.pageKind, displayName: options.displayName, pageId,
     allowOrigins, domains: options.domains, log: options.log,
+    ...(options.state ? { state: options.state } : {}),
     ...(options.executor ? { executor: options.executor } : { skills: options.skills ?? [] }),
     shell: options.panel !== false,
     framePeers: () => [panel?.frame()?.contentWindow],
@@ -165,6 +178,9 @@ export function init(options: InitOptions): MindWirePage {
       wire.update({ scenes: inPanel() ? scenes : [] });
       paintShell();
     },
+    addSkills: (skills, addOptions) => wire.addSkills(skills, addOptions),
+    skills: () => wire.skills(),
+    removeSkills: (ids) => wire.removeSkills(ids),
     onState(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     destroy() { window.removeEventListener('message', onState); wire.stop(); panel?.destroy(); panel = null; if (host()[MOUNTED] === mounted) delete host()[MOUNTED]; },
   };

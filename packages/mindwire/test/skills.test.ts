@@ -62,3 +62,59 @@ test('MindWire 写法：write 默认先审批，拒绝就不执行', async () =>
 test('不认原型链上的 action 名', async () => {
   await expect(skillsExecutor([loose]).invoke({ tool: 'tickets', args: { action: 'toString' } }, ctx())).rejects.toThrow(/没有 action/);
 });
+
+test('available：false 隐藏、字符串标暂不可用并拒绝调用、抛错按暂不可用；action 级同理', async () => {
+  let locked: boolean | string = true;
+  const skills: SkillDefinition[] = [
+    { id: 'hidden', name: 'h', description: 'h', available: () => false, actions: { a: () => ({ ok: true }) } },
+    { id: 'boom', name: 'b', description: 'b', available: () => { throw new Error('还没加载完'); }, actions: { a: () => ({ ok: true }) } },
+    {
+      id: 'order', name: '订单', description: '订单', available: () => locked,
+      actions: {
+        view: () => ({ ok: true, data: 'v' }),
+        approve: { description: '审批', sideEffect: 'write', available: () => '只有待审批的单据能审批', handler: () => ({ ok: true }) },
+        admin: { description: '管理', available: () => false, handler: () => ({ ok: true }) },
+      },
+    },
+    { id: 'empty', name: 'e', description: 'e', actions: { a: { available: () => false, handler: () => ({ ok: true }) } } },
+  ];
+  const ex = skillsExecutor(skills);
+  const list = await ex.listTools({}, ctx());
+  expect(list.tools.map((t) => t.name)).toEqual(['boom', 'order']);
+  expect(list.tools[0]!.description).toStartWith('【暂不可用：还没加载完】');
+  const order = list.tools[1]!;
+  expect((order.inputSchema as any).properties.action.enum).toEqual(['view', 'approve']);
+  expect(order.description).toContain('【暂不可用：只有待审批的单据能审批】');
+  await expect(ex.invoke({ tool: 'order', args: { action: 'approve' } }, ctx())).rejects.toThrow('order.approve 现在不可用：只有待审批的单据能审批');
+  await expect(ex.invoke({ tool: 'order', args: { action: 'admin' } }, ctx())).rejects.toThrow('现在不可用');
+  await expect(ex.invoke({ tool: 'boom', args: { action: 'a' } }, ctx())).rejects.toThrow('boom 现在不可用：还没加载完');
+  expect((await ex.invoke({ tool: 'order', args: { action: 'view' } }, ctx())).data).toBe('v');
+  locked = '请先选中一张单据';
+  await expect(ex.invoke({ tool: 'order', args: { action: 'view' } }, ctx())).rejects.toThrow('请先选中一张单据');
+  // 不带 live 的 describeSkill 是静态描述，不看 available
+  expect(describeSkill(skills[0]!).name).toBe('hidden');
+});
+
+test('技能 state：列工具时带上，出错的记 { error }，undefined 不带；domains 进工具描述', async () => {
+  const ex = skillsExecutor([
+    { id: 'a', name: 'a', description: 'a', domains: ['orders'], state: () => ({ selected: 'O-1' }), actions: { x: () => ({ ok: true }) } },
+    { id: 'b', name: 'b', description: 'b', state: async () => { throw new Error('坏了'); }, actions: { x: () => ({ ok: true }) } },
+    { id: 'c', name: 'c', description: 'c', state: () => undefined, actions: { x: () => ({ ok: true }) } },
+    { id: 'd', name: 'd', description: 'd', available: () => false, state: () => 'hidden', actions: { x: () => ({ ok: true }) } },
+  ], [{ id: 'orders', label: '订单', oneLiner: '订单相关' }]);
+  const list = await ex.listTools({}, ctx());
+  expect(list.state).toEqual({ skills: { a: { selected: 'O-1' }, b: { error: '坏了' } } });
+  expect(list.tools[0]!.domains).toEqual(['orders']);
+  expect((list.domains as any)[0].skillCount).toBe(1);
+});
+
+test('skillSet：owner 出现在重复报错和调试清单里', async () => {
+  const { skillSet } = await import('../src/core/skills.ts');
+  const set = skillSet();
+  set.add([{ id: 'order', name: '订单', description: 'o', actions: { view: () => ({ ok: true }), pay: { sideEffect: 'write', available: () => '未选中', handler: () => ({ ok: true }) } } }], { owner: 'OrderDetail' });
+  expect(() => set.add({ id: 'order', name: 'x', description: 'x', actions: {} }, { owner: 'Refund' })).toThrow('skill id 重复：order 已经被「OrderDetail」登记过（这次是「Refund」）');
+  expect(set.summary()).toEqual([{
+    id: 'order', name: '订单', owner: 'OrderDetail', available: true,
+    actions: [{ name: 'view', sideEffect: 'none', available: true }, { name: 'pay', sideEffect: 'write', available: '未选中' }],
+  }]);
+});

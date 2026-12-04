@@ -86,3 +86,82 @@ test('MindWire.init 重复调用返回同一实例；destroy 之后可以重新 
   c.destroy();
   info.mockRestore();
 });
+
+test('addSkills：init 之前排队、之后直接追加；注销只撤自己登记的；技能变化会重新通告', async () => {
+  const { init } = await import('../src/page/sdk.ts');
+  const { addSkills } = await import('../src/page/expose.ts');
+  const skill = (id: string, tag = id) => ({ id, name: id, description: tag, actions: { go: async () => ({ ok: true, data: tag }) } });
+
+  const early = addSkills(skill('early'));         // init 之前：排队
+  const dropped = addSkills(skill('dropped'));
+  dropped();                                       // 排队期间就注销了：不收
+  const page = init({ bizId: 'orders', agentUrl: `${AGENT}/`, skills: [skill('base')], panel: false });
+
+  const posted: Array<Record<string, unknown>> = [];
+  const agent = { postMessage: (m: Record<string, unknown>) => posted.push(m) };
+  (window as unknown as { opener: unknown }).opener = agent; // 智能体是打开本页的那个窗口
+  for (const fn of [...listeners]) fn({ data: { mw: 'mindwire/1', type: 'hello' }, source: agent, origin: AGENT });
+  const instance = (posted.find((m) => m.type === 'ready')!.page as { instance: string }).instance;
+  const listTools = async () => {
+    posted.length = 0;
+    for (const fn of [...listeners]) await fn({ data: { mw: 'mindwire/1', type: 'call', id: 'x', instance, op: 'list_tools', input: {} }, source: agent, origin: AGENT });
+    const reply = posted.find((m) => m.type === 'reply') as { result: { tools: { name: string }[] } };
+    return reply.result.tools.map((t) => t.name);
+  };
+  expect(await listTools()).toEqual(['base', 'early']);
+
+  const offDetail = page.addSkills([skill('detail')]); // 之后：直接追加
+  const offGlobal = addSkills(skill('global'));        // 全局入口也落到同一个页面
+  expect(await listTools()).toEqual(['base', 'early', 'detail', 'global']);
+  expect(() => page.addSkills(skill('detail'))).toThrow(/skill id 重复：detail/);
+
+  // 增删合并成一次重新通告
+  posted.length = 0;
+  offDetail(); early();
+  await Promise.resolve();
+  expect(posted.filter((m) => m.type === 'ready')).toHaveLength(1);
+  expect(await listTools()).toEqual(['base', 'global']);
+
+  // 旧的注销函数不会误删后来同 id 重新登记的技能
+  offGlobal();
+  page.addSkills(skill('global', 'v2'));
+  offGlobal();
+  expect(await listTools()).toEqual(['base', 'global']);
+  page.removeSkills('global');
+  expect(await listTools()).toEqual(['base']);
+  page.destroy();
+});
+
+test('state / owner / skills()：页面状态随 list_tools 上报；调试清单带登记者和可用性', async () => {
+  const { init } = await import('../src/page/sdk.ts');
+  const { addSkills, listSkills } = await import('../src/page/expose.ts');
+  let selected: string | null = null;
+  const order = { id: 'order', name: '订单', description: 'o', state: () => ({ selected }), actions: { refund: { sideEffect: 'write' as const, available: () => selected ? true : '先选中一张订单', handler: async () => ({ ok: true }) } } };
+  const off = addSkills(order, { owner: 'OrderDetail' });
+  expect(listSkills()).toEqual([{ id: 'order', name: '订单', owner: 'OrderDetail', available: true, pending: true, actions: [{ name: 'refund', sideEffect: 'write', available: '先选中一张订单' }] }]);
+
+  const page = init({ bizId: 'orders', agentUrl: `${AGENT}/`, panel: false, state: () => ({ route: '/orders', fn: () => 1 }) });
+  expect(page.skills()[0]!.owner).toBe('OrderDetail');
+  expect(listSkills()[0]).not.toHaveProperty('pending');
+  expect(() => addSkills({ ...order }, { owner: 'Refund' })).toThrow('已经被「OrderDetail」登记过（这次是「Refund」）');
+
+  const posted: Array<Record<string, unknown>> = [];
+  const agent = { postMessage: (m: Record<string, unknown>) => posted.push(m) };
+  (window as unknown as { opener: unknown }).opener = agent;
+  for (const fn of [...listeners]) fn({ data: { mw: 'mindwire/1', type: 'hello' }, source: agent, origin: AGENT });
+  const instance = (posted.find((m) => m.type === 'ready')!.page as { instance: string }).instance;
+  const list = async () => {
+    posted.length = 0;
+    for (const fn of [...listeners]) await fn({ data: { mw: 'mindwire/1', type: 'call', id: 'x', instance, op: 'list_tools', input: {} }, source: agent, origin: AGENT });
+    return (posted.find((m) => m.type === 'reply') as { result: { tools: { description: string }[]; state: unknown } }).result;
+  };
+  let r = await list();
+  expect(r.state).toEqual({ skills: { order: { selected: null } }, page: { route: '/orders' } }); // 函数被 JSON 滤掉
+  expect(r.tools[0]!.description).toContain('【暂不可用：先选中一张订单】');
+  selected = 'O-1';
+  r = await list();
+  expect(r.state).toEqual({ skills: { order: { selected: 'O-1' } }, page: { route: '/orders' } });
+  expect(r.tools[0]!.description).not.toContain('暂不可用');
+  off();
+  page.destroy();
+});

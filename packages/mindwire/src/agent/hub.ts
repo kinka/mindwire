@@ -161,7 +161,8 @@ export class PageHub extends EventTarget {
         // 同一窗口来了新文档：旧实例作废，在途调用直接失败，不让它们干等超时
         for (const page of this.list()) if (page.window === source && !page.driver && page.info.instance !== data.page.instance) this.drop(page.info.instance, '页面已刷新或跳转');
         const existing = this.pages.get(data.page.instance);
-        if (existing) { existing.info = data.page; this.changed(); return; }
+        // 同一文档重新通告（技能增删、SPA 换页）：技能清单作废，下次用到时重新拉
+        if (existing) { existing.info = data.page; existing.tools = undefined; this.changed(); return; }
         this.pages.set(data.page.instance, {
           key: this.keyFor(data.page.bizId), info: data.page, channel: known.channel, origin: event.origin, window: source, frame: known.frame,
         });

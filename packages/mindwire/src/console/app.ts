@@ -10,13 +10,14 @@ import { McpHub, mcpStore, type McpPreset } from '../agent/mcp.ts';
 import * as models from '../agent/model.ts';
 import { agents, getAgent, type AgentProfile } from '../agent/profiles.ts';
 import { AgentRuntime } from '../agent/runtime.ts';
+import { EXPAND_LIMIT, splitTools } from '../agent/tools.ts';
 import * as store from '../agent/store.ts';
 import { ChatPanel } from '../chat/panel.ts';
 import { h } from '../chat/dom.ts';
 import { ICONS } from '../chat/icons.ts';
 import { mcpSection } from '../chat/mcp.ts';
 import { cleanScenes, cleanTheme } from '../core/theme.ts';
-import type { AgentState } from '../core/wire.ts';
+import type { AgentState, DomainInfo, PageState } from '../core/wire.ts';
 
 /** 插件拿到的东西。 */
 export type PluginContext = {
@@ -198,9 +199,21 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
     close.onclick = () => hub.close(page.key);
     const refresh = h('button', { class: 'quiet', textContent: '刷新技能' });
     refresh.onclick = () => void hub.listTools(page.key).catch((e) => { out.textContent = '错误：' + e.message; });
+    // 和智能体看到的一致：哪些技能收起了（要 page_open）、页面上报了什么状态
+    const defs = page.tools?.tools ?? [];
+    const { collapsed } = splitTools(defs, page.tools?.domains as DomainInfo[] | undefined, new Set(), profile.expandLimit ?? EXPAND_LIMIT);
+    const folded = new Set(collapsed.map((t) => t.name));
+    const state = page.tools?.state as PageState | undefined;
+    const tag = (text: string, title: string) => h('small', { class: 'tag', textContent: text, title });
     return h('details', { class: 'page', open: !panelMode },
       h('summary', {}, h('b', { textContent: page.key }), ` ${page.info.title || page.info.url} `, h('small', { textContent: `${page.channel} · ${page.origin}` })),
-      h('ul', {}, ...(page.tools?.tools ?? []).map((t) => h('li', {}, h('code', { textContent: t.name }), ' ', t.description.split('\n')[0]))),
+      ...(folded.size ? [h('p', { class: 'hint', textContent: `${defs.length} 个技能，超过 ${profile.expandLimit ?? EXPAND_LIMIT} 个：标「收起」的默认不展开，智能体用 page_open 打开后再用` })] : []),
+      h('ul', {}, ...defs.map((t) => h('li', {},
+        h('code', { textContent: t.name }), ' ',
+        ...(t.domains?.length ? [tag(t.domains.join(','), '所属领域'), ' '] : []),
+        ...(folded.has(t.name) ? [tag('收起', '默认不展开，智能体用 page_open 打开'), ' '] : []),
+        t.description.split('\n')[0]!))),
+      ...(state ? [h('details', { class: 'state' }, h('summary', { textContent: '页面状态（每轮附给模型）' }), h('pre', { class: 'out', textContent: JSON.stringify(state, null, 1) }))] : []),
       h('div', { class: 'debug' }, select, args, h('div', { class: 'row' }, run, refresh, close), out));
   }
   hub.addEventListener('change', renderPages);
