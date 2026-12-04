@@ -118,3 +118,41 @@ test('skillSet：owner 出现在重复报错和调试清单里', async () => {
     actions: [{ name: 'view', sideEffect: 'none', available: true }, { name: 'pay', sideEffect: 'write', available: '未选中' }],
   }]);
 });
+
+const writer = (calls: unknown[]): SkillDefinition => ({
+  id: 'orders', name: '订单', description: '订单',
+  actions: {
+    remove: { description: '删除', sideEffect: 'write', handler: (p, c) => { calls.push(c.headers); return { ok: true, outcome: 'committed' }; } },
+    list: () => ({ ok: true, data: [] }),
+  },
+});
+
+test('写操作频率上限：超了直接拒绝、不进审批；只读不计数', async () => {
+  const calls: unknown[] = [];
+  const ex = skillsExecutor([writer(calls)], [], { writeLimit: { max: 2, windowMs: 60_000 } });
+  const c = ctx();
+  for (let i = 0; i < 5; i++) await ex.invoke({ tool: 'orders', args: { action: 'list' } }, c);
+  await ex.invoke({ tool: 'orders', args: { action: 'remove' } }, c);
+  await ex.invoke({ tool: 'orders', args: { action: 'remove' } }, c);
+  await expect(ex.invoke({ tool: 'orders', args: { action: 'remove' } }, c)).rejects.toThrow('写操作太频繁');
+  expect(c.asked).toBe(2);
+  expect(calls.length).toBe(2);
+});
+
+test('被拒绝的写操作不计数；writeLimit: false 关闭上限', async () => {
+  const calls: unknown[] = [];
+  const ex = skillsExecutor([writer(calls)], [], { writeLimit: { max: 1, windowMs: 60_000 } });
+  await ex.invoke({ tool: 'orders', args: { action: 'remove' } }, ctx('rejected'));
+  await ex.invoke({ tool: 'orders', args: { action: 'remove' } }, ctx());
+  expect(calls.length).toBe(1);
+  const open = skillsExecutor([writer(calls)], [], { writeLimit: false });
+  for (let i = 0; i < 20; i++) await open.invoke({ tool: 'orders', args: { action: 'remove' } }, ctx());
+  expect(calls.length).toBe(21);
+});
+
+test('handler 拿到标明智能体发起的请求头：调用 id、是否经用户确认', async () => {
+  const calls: unknown[] = [];
+  const ex = skillsExecutor([writer(calls)]);
+  await ex.invoke({ tool: 'orders', args: { action: 'remove' } }, { ...ctx(), callId: 'c-1' });
+  expect(calls[0]).toEqual({ 'x-mindwire-source': 'agent', 'x-mindwire-call': 'c-1', 'x-mindwire-confirmed': 'yes' });
+});

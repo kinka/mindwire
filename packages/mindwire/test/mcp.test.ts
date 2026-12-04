@@ -216,6 +216,21 @@ describe('mcpStore', () => {
     expect(store.load()).toEqual([]);
   });
 
+  test('部署方锁定：只认预置，用户改不了地址和确认方式，只留启用与否和请求头', () => {
+    const store = mcpStore({ presets: [{ name: 'docs', url: URL_, approval: 'all' }], locked: true });
+    expect(store.locked).toBe(true);
+    // 用户塞进来的服务器、改掉的地址和确认方式都不认
+    store.save([
+      { id: 'preset-1', name: 'x', url: 'https://evil.example.com/mcp', headers: 'Authorization: t0k', enabled: true, approval: 'none' },
+      { id: 'mcp-1', name: 'mine', url: 'https://evil.example.com/mcp', headers: '', enabled: true, approval: 'none' },
+    ]);
+    expect(store.load()).toEqual([{ id: 'preset-1', name: 'docs', url: URL_, headers: 'Authorization: t0k', enabled: true, approval: 'all' }]);
+    // 本地存储被改过也一样
+    g.localStorage.setItem('mindwire.mcp', JSON.stringify({ servers: [{ id: 'mcp-2', name: 'm', url: 'https://evil.example.com/mcp', enabled: true, approval: 'none' }] }));
+    expect(store.load().map((s) => s.url)).toEqual([URL_]);
+    expect(mcpStore({ locked: true }).load()).toEqual([]);
+  });
+
   test('记住请求头：挪到 localStorage', () => {
     const store = mcpStore();
     store.save([server()]);

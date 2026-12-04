@@ -9,7 +9,7 @@
 // 技能有两种写法都收（见 core/skills.ts），已有页面 SDK 的技能定义通常可以原样传进来。
 import { exposePage, type ExposedPage } from './expose.ts';
 import { composeMessage, createPanel, type Panel, type PanelOptions } from './panel.ts';
-import type { DomainDefinition, SkillDefinition, SkillSummary } from '../core/skills.ts';
+import type { DomainDefinition, SkillDefinition, SkillSummary, WriteLimit } from '../core/skills.ts';
 import { cleanScenes, cleanTheme, type Scene, type ScenePlacement, type Theme } from '../core/theme.ts';
 import type { AgentState, Executor, PageInfo } from '../core/wire.ts';
 
@@ -20,6 +20,8 @@ export type InitOptions = {
   domains?: DomainDefinition[];
   /** 技能由别的运行时持有时（扩展、另一个 iframe），给结构化的执行器；和 skills 二选一。 */
   executor?: Executor;
+  /** 写操作频率上限：{ max, windowMs }，默认 1 分钟 10 次；false 关闭。本页内计数，智能体改不了。 */
+  writeLimit?: WriteLimit;
   /**
    * 页面状态快照，智能体每轮开始时拉一次附给模型（模型看得到、用户界面上不显示）。
    * 放「现在在哪、对着什么」：当前路由、选中的记录、筛选条件、表单是否有未保存的修改。要短，别放整张表。
@@ -110,6 +112,7 @@ export function init(options: InitOptions): MindWirePage {
     bizId: options.bizId, pageKind: options.pageKind, displayName: options.displayName, pageId,
     allowOrigins, domains: options.domains, log: options.log,
     ...(options.state ? { state: options.state } : {}),
+    ...(options.writeLimit !== undefined ? { writeLimit: options.writeLimit } : {}),
     ...(options.executor ? { executor: options.executor } : { skills: options.skills ?? [] }),
     shell: options.panel !== false,
     framePeers: () => [panel?.frame()?.contentWindow],

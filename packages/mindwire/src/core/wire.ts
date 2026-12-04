@@ -47,6 +47,8 @@ export type ExecutorContext = {
   deadline: number;
   /** 只有调用方（agent 窗口）能审批；页面脚本伪造不出确认。 */
   confirm(spec: ConfirmSpec): Promise<ConfirmOutcome>;
+  /** 这次调用的 id（协议里的 call id）。 */
+  callId?: string;
 };
 
 /** 与 PageWireExecutor 相同的两个方法，多一个 signal/confirm 上下文。 */

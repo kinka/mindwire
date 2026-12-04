@@ -1,6 +1,6 @@
 // 构建 @kinka/mindwire 的浏览器产物（dist/，不入库）：
 // - dist/page-sdk.js   业务页 <script> 引入的 page SDK（IIFE，window.MindWire；document.currentScript 只在经典脚本里有值）
-// - dist/console.js    智能体页面（控制台 / 浮层面板），dist/console.html 是它的页面，dist/icon.svg、icon-180.png 是图标
+// - dist/console.js    智能体页面（控制台 / 浮层面板），dist/console.html 是它的页面，dist/icon.svg、icon-180.png 是图标，dist/probe.js 是浏览器安全探测脚本
 // 自己的部署可以换控制台入口（注册自己的智能体和插件）：
 //   import { build } from '@kinka/mindwire/build';
 //   await build({ consoleEntry: './src/main.ts', outdir: './dist' });
@@ -31,7 +31,8 @@ export async function build(options: BuildOptions = {}) {
   await cp(pkg + 'console.html', outdir + '/console.html');
   outputs.push(outdir + '/console.html');
   // 图标（源文件与生成脚本在仓库根的 design/icon/）
-  for (const f of ['icon.svg', 'icon-180.png']) {
+  // probe.js：浏览器安全探测在 sandbox iframe 里跑的脚本（src/console/probe.ts）
+  for (const f of ['icon.svg', 'icon-180.png', 'probe.js']) {
     await cp(pkg + 'assets/' + f, outdir + '/' + f);
     outputs.push(outdir + '/' + f);
   }

@@ -24,6 +24,11 @@
   /* 宿主页的 SDK 自带外壳（插件 embedded），或 MindWire.init 的浮层（页面就是父页）：只留对话 */
   body.embedded #side, body.shell #side { display: none; }
   body.embedded, body.shell { grid-template-rows: minmax(0, 1fr); }
+  /* 浏览器安全探测不通过（console/probe.ts） */
+  body.blocked { display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .mw-blocked { max-width: 420px; border: 1px solid var(--line); border-radius: 8px; padding: 16px 20px; }
+  .mw-blocked h2 { margin: 0 0 8px; font-size: 16px; }
+  .mw-blocked p { margin: 0; color: var(--muted); }
   /* 浮层里：标题栏可拖动面板 */
   body.shell .mw-head { cursor: grab; user-select: none; }
   body.shell .mw-head button { cursor: pointer; }
