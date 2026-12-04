@@ -4,9 +4,9 @@
 import {
   AFTER_REPLY_DELAY_MS, CALL_TIMEOUT_MS, CONFIRM_ACK_TIMEOUT_MS, CONFIRM_TIMEOUT_MS, PROTOCOL,
   isMessage, randomId,
-  type ConfirmOutcome, type Executor, type ExecutorContext, type InvokeResult, type ListToolsResult, type Message, type PageInfo,
+  type ConfirmOutcome, type Executor, type ExecutorContext, type InvokeResult, type ListToolsResult, type Message, type PageInfo, type PageState,
 } from '../core/wire.ts';
-import { skillsExecutor, type DomainDefinition, type SkillDefinition } from '../core/skills.ts';
+import { skillSet, summarize, type DomainDefinition, type SkillDefinition, type SkillSet, type SkillSummary } from '../core/skills.ts';
 
 export type ExposeOptions = {
   bizId: string;
@@ -19,6 +19,8 @@ export type ExposeOptions = {
   skills?: SkillDefinition[];
   domains?: DomainDefinition[];
   executor?: Executor;
+  /** 页面状态快照（当前路由、选中的记录、筛选条件……），智能体每轮开始时拉一次附给模型。要短：只放模型判断「现在在哪、对着什么」需要的。 */
+  state?: () => unknown;
   /** 由 MindWire.init 设置：本页挂了浮层面板。 */
   shell?: boolean;
   /** 本页嵌的、但不在 window.frames 里的智能体窗口（shadow DOM 里的 iframe 不计入 window.frames）。 */
@@ -32,6 +34,11 @@ export type ExposedPage = {
   info: PageInfo;
   /** SPA 换页：更新页面身份并重新通告（instance 不变，在途调用不受影响）。 */
   update(patch: Partial<Pick<PageInfo, 'bizId' | 'pageKind' | 'displayName' | 'pageId' | 'theme' | 'scenes'>>): void;
+  /** 追加技能，返回注销函数。智能体每轮开始前重新拉技能清单，下一轮就能用。用 executor 暴露时不可用。 */
+  addSkills(skills: SkillDefinition | SkillDefinition[], options?: AddSkillsOptions): () => void;
+  removeSkills(ids: string | string[]): void;
+  /** 调试：当前登记的技能、登记者、可用性。用 executor 暴露时为空。 */
+  skills(): SkillSummary[];
   stop(): void;
   peers(): number;
 };
@@ -42,19 +49,63 @@ export type ExposedPage = {
  * 别的 SDK 内嵌的）也能互相看见。stop() 之后才能重新暴露。
  */
 const EXPOSED = Symbol.for('mindwire/1.exposedPage');
-type ExposedHost = { [EXPOSED]?: ExposedPage };
+/** 页面还没暴露时登记的技能先排在这里，暴露时一并收进去。同样挂在 window 上，各个包共用一份。 */
+const PENDING = Symbol.for('mindwire/1.pendingSkills');
+type Pending = { skills: SkillDefinition[]; owner?: string; dispose?: () => void; cancelled?: boolean };
+
+export type AddSkillsOptions = {
+  /** 登记者（模块名），出现在 id 冲突的报错和 MindWire.skills() 里。 */
+  owner?: string;
+};
+type ExposedHost = { [EXPOSED]?: ExposedPage; [PENDING]?: Pending[] };
+
+/**
+ * 模块各自登记技能，不用拿到 init 返回的句柄：页面已暴露就直接追加，还没暴露就排队，等 init / exposePage 时收进去。
+ * 返回注销函数（组件卸载、路由离开时调用）。
+ */
+export function addSkills(skills: SkillDefinition | SkillDefinition[], options: AddSkillsOptions = {}): () => void {
+  const host = window as unknown as ExposedHost;
+  const page = host[EXPOSED];
+  if (page) return page.addSkills(skills, options);
+  const entry: Pending = { skills: Array.isArray(skills) ? skills : [skills], ...(options.owner ? { owner: options.owner } : {}) };
+  (host[PENDING] ??= []).push(entry);
+  return () => {
+    entry.cancelled = true;
+    if (entry.dispose) entry.dispose();
+    else host[PENDING] = (host[PENDING] ?? []).filter((e) => e !== entry);
+  };
+}
+
+/** 调试：本页当前的技能清单（还没 init 时是排队中的，标 pending）。在控制台敲 MindWire.skills() 看。 */
+export function listSkills(): (SkillSummary & { pending?: true })[] {
+  const host = window as unknown as ExposedHost;
+  const page = host[EXPOSED];
+  if (page) return page.skills();
+  return (host[PENDING] ?? []).filter((e) => !e.cancelled).flatMap((e) => e.skills.map((s) => ({ ...summarize(s, e.owner), pending: true as const })));
+}
+
+/** 页面整体的状态 + 技能各自的状态；页面状态出错记成 { error }，不影响列工具。 */
+async function withPageState(result: ListToolsResult, state: (() => unknown) | undefined): Promise<ListToolsResult> {
+  if (!state) return result;
+  let page: unknown;
+  try { page = await state(); } catch (e) { page = { error: (e as Error)?.message || String(e) }; }
+  if (page === undefined) return result;
+  const prev = (result.state && typeof result.state === 'object' ? result.state : {}) as PageState;
+  return { ...result, state: { ...prev, page } satisfies PageState };
+}
 
 export function exposePage(options: ExposeOptions): ExposedPage {
   const host = window as unknown as ExposedHost;
   const existing = host[EXPOSED];
   if (existing) {
     const other = options.bizId !== existing.info.bizId;
-    console.warn(`[mindwire] 本页已经暴露过页面技能（bizId=${existing.info.bizId}），复用已有实例，这次传入的技能定义不生效`
+    console.warn(`[mindwire] 本页已经暴露过页面技能（bizId=${existing.info.bizId}），复用已有实例，这次传入的技能定义不生效；要追加技能用 addSkills`
       + (other ? `；要换成 bizId=${options.bizId}，先 stop() 旧实例，或用 update({ bizId })` : ''));
     return existing;
   }
-  if (!!options.skills === !!options.executor) throw new Error('skills 和 executor 二选一');
-  const executor = options.executor ?? skillsExecutor(options.skills!, options.domains);
+  if (options.skills && options.executor) throw new Error('skills 和 executor 二选一');
+  const set: SkillSet | null = options.executor ? null : skillSet(options.skills ?? [], options.domains);
+  const executor = options.executor ?? set!.executor;
   const log = options.log ?? ((line: string) => console.debug('[mindwire]', line));
   // 第一方 sessionStorage 跨整页跳转可靠；跨站 iframe 里的 sessionStorage 不可靠，所以由页面来发这个 id
   let tab = '';
@@ -144,7 +195,12 @@ export function exposePage(options: ExposeOptions): ExposedPage {
         log(`${data.op} ${data.op === 'invoke' ? String(data.input.tool) : ''} ← ${event.origin}`);
         try {
           if (data.op === 'list_tools') {
-            const result: ListToolsResult = await executor.listTools({ domain: typeof data.input.domain === 'string' ? data.input.domain : undefined }, ctx);
+            const listed = await executor.listTools({ domain: typeof data.input.domain === 'string' ? data.input.domain : undefined }, ctx);
+            // 状态里可能有函数、循环引用：先过一遍 JSON，过不去就只报错，不让整个列工具失败
+            let result: ListToolsResult = await withPageState(listed, options.state);
+            if (result.state !== undefined) {
+              try { result = { ...result, state: JSON.parse(JSON.stringify(result.state)) }; } catch (e) { result = { ...result, state: { error: `状态没法序列化：${(e as Error).message}` } }; }
+            }
             send(source, event.origin, { mw: PROTOCOL, type: 'reply', id: data.id, ok: true, result });
           } else {
             const result: InvokeResult = await executor.invoke({ tool: String(data.input.tool ?? ''), args: (data.input.args ?? {}) as Record<string, unknown> }, ctx);
@@ -189,12 +245,32 @@ export function exposePage(options: ExposeOptions): ExposedPage {
       document.documentElement.dataset.mindwireBiz = info.bizId;
       announce({ mw: PROTOCOL, type: 'ready', page: current() });
     },
+    addSkills(skills, addOptions) {
+      if (!set) throw new Error('本页用 executor 暴露技能，追加技能请在 executor 里处理');
+      return set.add(skills, addOptions);
+    },
+    skills: () => set?.summary() ?? [],
+    removeSkills(ids) {
+      if (!set) throw new Error('本页用 executor 暴露技能，注销技能请在 executor 里处理');
+      set.remove(ids);
+    },
     stop() {
       window.removeEventListener('message', onMessage); window.removeEventListener('pagehide', onHide); window.removeEventListener('pageshow', onShow);
+      offChange?.();
       onHide(); delete document.documentElement.dataset.mindwireBiz;
       if (host[EXPOSED] === page) delete host[EXPOSED];
     },
   };
+  // 技能有增删就重新通告：智能体的页面列表马上更新，下一轮拉到新的技能清单
+  const offChange = set?.onChange(() => announce({ mw: PROTOCOL, type: 'ready', page: current() }));
   host[EXPOSED] = page;
+  // 收下 init 之前排队登记的技能；某一批登记失败（id 冲突等）只跳过那一批
+  if (set) {
+    for (const entry of host[PENDING] ?? []) {
+      if (entry.cancelled) continue;
+      try { entry.dispose = set.add(entry.skills, entry.owner ? { owner: entry.owner } : {}); } catch (error) { console.error('[mindwire] 排队登记的技能没收进来：', error); }
+    }
+    delete host[PENDING];
+  }
   return page;
 }

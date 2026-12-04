@@ -13,7 +13,7 @@ import { lastOffers, offerTool, type Offer } from './offers.ts';
 import { systemPromptOf, type AgentProfile, type ProfileContext } from './profiles.ts';
 import * as store from './store.ts';
 import { summarizeContext, type SummaryOptions } from './summary.ts';
-import { pageTools } from './tools.ts';
+import { pageContext, pageTools } from './tools.ts';
 import { Trimmer, budget, estimate, type Stash } from './trim.ts';
 
 /** 刚被打断多久以内、且没有结果未知的调用，才自动续跑。 */
@@ -147,7 +147,7 @@ export class AgentRuntime<S extends models.Settings = models.Settings> {
     const ctx = this.context();
     const offers = this.profile.offers ?? true;
     const [page, own, extra] = await Promise.all([
-      this.hub ? pageTools(this.hub) : [],
+      this.hub ? pageTools(this.hub, this.profile.expandLimit === undefined ? {} : { expandLimit: this.profile.expandLimit }) : [],
       Promise.resolve(this.profile.tools?.(ctx) ?? []),
       Promise.resolve(this.options.tools?.(ctx) ?? []),
     ]);
@@ -184,6 +184,16 @@ export class AgentRuntime<S extends models.Settings = models.Settings> {
     await this.run();
   }
 
+  /** 新的用户消息附上各页面的状态快照（隐藏上下文，界面上不显示）。只附在新消息上：接着跑、插话不重复附。 */
+  private withPageContext(message: AgentMessage): AgentMessage {
+    const m = message as any;
+    if (!this.hub || m.role !== 'user') return message;
+    const blocks = pageContext(this.hub);
+    if (!blocks.length) return message;
+    const content = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : [...(m.content ?? [])];
+    return { ...m, content: [...content, ...blocks.map((text) => ({ type: 'text', text }))] } as AgentMessage;
+  }
+
   /** 一轮：有 message 就是新消息，没有就接着跑。返回本轮结果，同时发 run_end 事件。 */
   async run(message?: AgentMessage): Promise<RunResult> {
     if (this.busy) throw new Error('智能体正在运行或整理上下文');
@@ -194,7 +204,7 @@ export class AgentRuntime<S extends models.Settings = models.Settings> {
     let error: Error | undefined;
     try {
       await this.prepare();
-      if (message) await this.agent.prompt(message); else await this.agent.continue();
+      if (message) await this.agent.prompt(this.withPageContext(message)); else await this.agent.continue();
     } catch (e) {
       error = e instanceof Error ? e : new Error(String(e));
     } finally {

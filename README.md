@@ -81,7 +81,69 @@ npx @kinka/pagewire-relay --port 8010         # MCP 中继（Node ≥ 20）
   - 用户在面板里点「收起」或点悬浮按钮关闭后，换页不再自动展开。
 - **会话绑定**：传了 `pageId`（事项 key、文档 id）就按 `(bizId, pageId)` 绑定会话，跨标签页也是同一个；不传就按标签页接续。
 - **面板位置和大小**：默认停靠在一侧，拖内侧边缘调宽度（默认宽度 `panel.width`）。拖标题栏可以把面板拖出来自由浮动，这时左右下三边和两个下角都能拉；拖回侧边重新停靠，双击标题栏或边缘恢复默认。位置大小记在 localStorage。标题栏在智能体的 iframe 里，按下后智能体捕获指针、把移动（屏幕坐标）逐次发给页面，由页面移动面板。
-- **返回的句柄**：`open / close / toggle / fillInput / sendInput / setContext({ pageId }) / setTheme / setScenes / onState / destroy`。
+- **返回的句柄**：`open / close / toggle / fillInput / sendInput / setContext({ pageId }) / setTheme / setScenes / addSkills / removeSkills / skills / onState / destroy`。
+
+### 技能多、分模块：`addSkills`
+
+一个页面只有一个 `bizId`，只 `init` 一次；重复 `init` 返回已有实例，传入的 skills 不生效。bizId 说的是「这是哪个业务的页面」（会话绑定、面板开合、智能体 profile 的 `bizIds` 过滤、工具名前缀都按它），技能是挂在它下面的一组 skill。
+
+复杂页面里技能由各模块各自登记、随模块卸载注销：
+
+```js
+MindWire.init({ bizId: 'orders', skills: [commonSkill] });     // 外壳：全局都在的技能
+
+// 订单详情组件挂载时登记，卸载时注销（不用拿 init 的句柄；在 init 之前调用也行，会排队）
+const off = MindWire.addSkills([orderDetailSkill, refundSkill]);
+// …组件卸载
+off();
+```
+
+- 智能体每轮开始前重新拉技能清单，登记 / 注销从下一轮起生效；本轮中途变化可以用 `page_list` / `page_call` 拿到。
+- 同一页面里 skill id 不能重复（重复登记直接抛错），建议按模块加前缀：`order-detail`、`order-refund`。
+- 注销函数只撤自己登记的那几个对象；同 id 被重新登记后，旧的注销函数不会误删。也可以用 `page.removeSkills(id)` 按 id 注销。
+- 页面上展开给模型的是「一个 skill 一个工具」，每个工具的说明里带全部 action。技能越多每轮上下文越大，所以只登记当前视图用得上的，把 action 归进少数几个 skill，比拆成很多小 skill 好。
+- 用 `executor` 暴露技能时，增删由执行器自己管，`addSkills` 会报错。
+- `addSkills(skills, { owner: 'OrderDetail' })` 记下登记者，id 冲突的报错会写明是谁先登记的。
+
+### 技能很多时：领域收起、可用性、页面状态
+
+**超过上限的技能收起。** 一个页面的技能超过 12 个（智能体 profile 的 `expandLimit` 可调）时，智能体不再全部展开：
+
+- 页面声明了 `domains` 时，不属于任何领域的技能（导航、通用查询）照常展开，属于领域的收起，按领域列目录；
+- 没声明领域时全部收起，逐个列名字和说明首行；
+- 目录写在内置工具 `page_open` 的说明里。模型用 `page_open({ page, domain })` 或 `page_open({ page, skills: [...] })` 打开，本轮拿到完整说明后用 `page_call` 调用，下一轮起这些技能直接出现在工具列表里（按 bizId 记，页面刷新后还在）。
+
+```js
+MindWire.init({
+  bizId: 'erp',
+  domains: [
+    { id: 'orders',    label: '订单', oneLiner: '查询、改价、退款' },
+    { id: 'inventory', label: '库存', oneLiner: '盘点、调拨、预警' },
+  ],
+  skills: [navSkill, { ...orderSkill, domains: ['orders'] }, { ...stockSkill, domains: ['inventory'] }],
+});
+```
+
+**`available`：现在能不能用。** 技能和 action 都可以带 `available()`，每次列工具、每次调用时现算：返回 `false` 不给模型看；返回字符串表示暂不可用，模型看得到原因（`【暂不可用：…】`），调用会直接被拒；函数抛错按暂不可用处理。
+
+```js
+const refund = {
+  description: '给当前订单退款', sideEffect: 'write',
+  available: () => store.selected ? true : '先在列表里选中一张订单',
+  handler: async (p) => { /* … */ },
+};
+```
+
+**`state`：页面当前状态。** `init({ state })` 给页面整体的，skill 上的 `state` 给这个技能相关的。智能体每轮开始时随技能清单拉一次，作为隐藏上下文（`<page-context>`）附在用户这条消息后面：模型据此理解「这个」「当前这单」，界面上不显示。只放「现在在哪、对着什么」，要短（超过 4000 字符截断），状态可能过时，写之前仍应用只读技能核实。
+
+```js
+MindWire.init({
+  bizId: 'orders', skills,
+  state: () => ({ route: location.pathname, selected: store.selected?.id ?? null, dirty: form.isDirty }),
+});
+```
+
+**调试。** 浏览器控制台里 `MindWire.skills()`（或 `page.skills()`）列出当前登记的技能：登记者、领域、技能和各 action 现在的可用性；还没 `init` 时列出排队中的（`pending: true`）。控制台（`/mindwire/` 顶层页）的页面卡片上会标出哪些技能被收起，以及页面上报的状态。
 
 ### 主题和场景胶囊
 
