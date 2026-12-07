@@ -18,7 +18,7 @@ import { h } from '../chat/dom.ts';
 import { ICONS } from '../chat/icons.ts';
 import { mcpSection } from '../chat/mcp.ts';
 import { cleanScenes, cleanTheme } from '../core/theme.ts';
-import { PROBE_BLOCKED, PROBE_UNKNOWN, probeWebSecurity } from './probe.ts';
+import { PROBE_BLOCKED, PROBE_CORS, PROBE_UNKNOWN, probeWebSecurity } from './probe.ts';
 import type { AgentState, DomainInfo, PageState } from '../core/wire.ts';
 
 /** 插件拿到的东西。 */
@@ -318,9 +318,11 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
         if (blocked) { blocked = false; document.body.className = pageClass; document.body.replaceChildren(...page); }
         return boot();
       }
-      console.warn(result === 'disabled' ? '[mindwire] 浏览器同源策略已失效' : '[mindwire] 浏览器安全检测没有完成');
-      if (probeMode === 'warn') { chat.notice((result === 'disabled' ? PROBE_BLOCKED : PROBE_UNKNOWN).replace(/不提供服务|暂不提供服务/, '不应使用'), true); return boot(); }
+      console.warn(result === 'disabled' ? '[mindwire] 浏览器同源策略已失效' : result === 'cors' ? '[mindwire] 静态文件带跨域头，安全检测无法判断' : '[mindwire] 浏览器安全检测没有完成');
+      const text = result === 'disabled' ? PROBE_BLOCKED : result === 'cors' ? PROBE_CORS : PROBE_UNKNOWN;
+      if (probeMode === 'warn') { chat.notice(text.replace(/不提供服务|暂不提供服务/, '不应使用'), true); return boot(); }
       if (result === 'disabled') return refuse('无法在此浏览器中使用', PROBE_BLOCKED);
+      if (result === 'cors') return refuse('部署配置有问题', PROBE_CORS);
       refuse('无法确认浏览器的安全状态', PROBE_UNKNOWN, () => { refuse('正在重新检测…', '请稍候。'); probe(8000); });
     });
   };

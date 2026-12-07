@@ -110,6 +110,8 @@ mindwire-serve --public-origin https://agents.example.com --base /mindwire \
 
 `mindwire-serve` sends a CSP by default (own scripts only, embedding limited to allowed pages, images limited to the site, optional `--allow-connect` egress allowlist), probes at startup whether the browser's same-origin policy was turned off, and can lock the model endpoint and the MCP server list (`--lock llm,mcp`).
 
+`buildSite({ static: true })` produces a plain static site for hosts like GitHub Pages (that is how the live demo is published). Static hosts cannot send a CSP, and GitHub Pages adds `Access-Control-Allow-Origin: *` to every file, which defeats the browser security probe, so the static build turns the probe off. Use it for demos; use `mindwire-serve` for real business pages.
+
 ## Security model
 
 - The agent only gets the skills the page registered, running with the user's own session; the backend authorizes as usual.

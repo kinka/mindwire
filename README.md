@@ -245,7 +245,7 @@ await buildSite({ outdir: './dist', consoleEntry: './src/main.ts' });   // dist/
 mindwire-serve --dist ./dist/www --mount /demo/=./dist/demo --mount /guide/=./dist/guide ...
 ```
 
-`buildSite({ static: true })`（命令行 `bun packages/mindwire/scripts/build.ts --site <目录> --static`）产出纯静态站点，放到 GitHub Pages 之类的静态托管就能用：控制台在根上，`config.js` 写成文件、按访问地址取 origin。静态托管设不了响应头，所以没有 CSP；在线 Demo 就是这样发布的（`.github/workflows/pages.yml`）。
+`buildSite({ static: true })`（命令行 `bun packages/mindwire/scripts/build.ts --site <目录> --static`）产出纯静态站点，放到 GitHub Pages 之类的静态托管就能用：控制台在根上，`config.js` 写成文件、按访问地址取 origin。静态托管设不了响应头，所以没有 CSP；GitHub Pages 还会给所有文件加 `Access-Control-Allow-Origin: *`，浏览器安全探测失去判断依据，静态构建因此关掉探测（`securityProbe: 'off'`）。这种部署只适合演示，接真实业务用 `mindwire-serve`。在线 Demo 就是这样发布的（`.github/workflows/pages.yml`）。
 
 演示模式：`startConsole(config, { scripted: { streamFn } })` 让没配模型的用户可以点「先看演示」，用一个不连模型的 `streamFn` 走剧本（站点用的是 `site/scripted.ts`，只认工单 Demo）。用户保存了能用的模型设置后自动退出。
 
@@ -262,7 +262,7 @@ mindwire-serve --dist ./dist/www --mount /demo/=./dist/demo --mount /guide/=./di
 
 - `--csp enforce|report-only|off`：默认 `enforce`。`script-src 'self'`（不许内联和外站脚本）；`frame-ancestors` / `frame-src` 只放行本站和 `--allow-origin`（别的站点嵌不了智能体，智能体也只嵌允许的业务页）；`img-src 'self' data: blob:`（模型诱导渲染外站图片带出数据的路子走不通）；`object-src 'none'`、`base-uri 'none'`。想先观察再强制，用 `report-only`，违规只在浏览器控制台报。
 - `--allow-connect <origin,...>`：浏览器允许连接的地址（模型网关、MCP 服务器）。给了就只放行这些、本站和 `--llm-url`，用户在设置里填别的地址会被浏览器拦下；不给则连接不限。它防的是页面被注入后把数据发去别处，不替代网络层的出口管控。
-- `--security-probe block|warn|off`：浏览器安全探测，默认 `block`。启动时在 sandbox iframe 里读本站文件，读得到说明同源策略被关掉了（例如 `--disable-web-security`），这时整页换成说明、不提供服务。探测没完成（脚本没加载、超时）同样按不安全处理，页面给「重新检测」，否则屏蔽一个请求就能跳过检测。`warn` 只在对话里提示。它是门槛，不是强制：只测得出同源策略，测不出沙箱、站点隔离是否被关；检测本身在浏览器里执行，刻意修改脚本仍可规避。
+- `--security-probe block|warn|off`：浏览器安全探测，默认 `block`。前面的代理或静态托管给 MindWire 的文件加了跨域头（`Access-Control-Allow-Origin`）时探测无法判断，页面会说明是部署配置问题。启动时在 sandbox iframe 里读本站文件，读得到说明同源策略被关掉了（例如 `--disable-web-security`），这时整页换成说明、不提供服务。探测没完成（脚本没加载、超时）同样按不安全处理，页面给「重新检测」，否则屏蔽一个请求就能跳过检测。`warn` 只在对话里提示。它是门槛，不是强制：只测得出同源策略，测不出沙箱、站点隔离是否被关；检测本身在浏览器里执行，刻意修改脚本仍可规避。
 
 部署方统一管控（用户在设置里改不了）：
 

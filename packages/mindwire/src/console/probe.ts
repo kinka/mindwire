@@ -5,7 +5,9 @@
 // 所以它是门槛（发现并拒绝），不是强制，强制的一层仍在服务端。
 // 探测没完成（超时、probe.js 被拦）时结果是 unknown：调用方应按不安全处理，否则屏蔽一个请求就能跳过检测。
 
-export type ProbeResult = 'ok' | 'disabled' | 'unknown';
+// 读到了也可能是服务器给静态文件加了 Access-Control-Allow-Origin（GitHub Pages 这类静态托管默认 *）：
+// 那样正常浏览器也读得到，测不出同源策略。同源请求能看到这个响应头，据此报 cors（部署问题），不误报成浏览器被改。
+export type ProbeResult = 'ok' | 'disabled' | 'unknown' | 'cors';
 
 export function probeWebSecurity(options: { script?: string; timeout?: number } = {}): Promise<ProbeResult> {
   const script = options.script ?? new URL('probe.js', location.href).href;
@@ -20,7 +22,7 @@ export function probeWebSecurity(options: { script?: string; timeout?: number } 
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frame.contentWindow) return;
       const answer = (e.data as { mwProbe?: string } | null)?.mwProbe;
-      if (answer === 'readable') done('disabled');
+      if (answer === 'readable') void corsHeader(script).then((cors) => done(cors ? 'cors' : 'disabled'));
       else if (answer === 'blocked') done('ok');
     };
     const timer = setTimeout(() => done('unknown'), options.timeout ?? 3000);
@@ -28,6 +30,16 @@ export function probeWebSecurity(options: { script?: string; timeout?: number } 
     document.documentElement.append(frame);
   });
 }
+
+/** 探测读的文件（probe.js 读同目录的 icon.svg）带不带跨域头。 */
+async function corsHeader(script: string): Promise<boolean> {
+  try {
+    const r = await fetch(new URL('icon.svg', script), { cache: 'no-store', credentials: 'same-origin' });
+    return r.headers.has('access-control-allow-origin');
+  } catch { return false; }
+}
+
+export const PROBE_CORS = '这个部署给静态文件加了跨域响应头（Access-Control-Allow-Origin），浏览器安全检测因此无法判断，智能体暂不提供服务。请管理员去掉 MindWire 静态文件上的跨域头；静态托管去不掉时，把 securityProbe 设为 off 并知悉风险。';
 
 export const PROBE_BLOCKED = '这个浏览器关闭了同源策略等安全机制（例如用 --disable-web-security 启动），智能体在这种环境下不提供服务。请用正常方式启动浏览器后再打开本页。';
 

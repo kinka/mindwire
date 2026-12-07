@@ -403,7 +403,7 @@
       <li><b>网关鉴权</b>：使用独立域名后，模型网关要么与 MindWire 同域部署，要么改用支持跨域的鉴权方式，以便网关识别用户身份并做审计。</li>
       <li><b>业务页 CSP</b>：允许从 MindWire 域名加载 <code>page-sdk.js</code>（<code>script-src</code>），并允许嵌入 MindWire（<code>frame-src</code>）。</li>
       <li><b>HTTPS 访问</b>：控制台依赖只在安全上下文（HTTPS）里提供的浏览器能力，用 <code>http://</code> 地址打开会无法新建会话。</li>
-      <li><b>静态资源不带跨域头</b>：浏览器安全探测靠“隔离环境读不到本站文件”来判断。代理或网关如果给 MindWire 的静态资源加了 <code>Access-Control-Allow-Origin</code>，所有用户都会被误判为不安全而拒绝服务。</li>
+      <li><b>静态资源不带跨域头</b>：浏览器安全探测靠“隔离环境读不到本站文件”来判断。代理、网关或静态托管（例如 GitHub Pages）给 MindWire 的静态资源加了 <code>Access-Control-Allow-Origin</code> 时，探测无法判断，页面会提示“部署配置有问题”并拒绝服务；去不掉跨域头的静态托管只适合演示，需显式关闭探测。</li>
       <li><b>浏览器版本</b>：Chrome / Edge 98+、Firefox 104+、Safari 16.4+（含 iOS）。每次发布前自动按 MDN 兼容数据扫描构建产物，超出范围即失败；扫描只是兜底，仍需在目标浏览器上实测。</li>
     </ol>
   </div>

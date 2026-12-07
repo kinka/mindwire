@@ -73,7 +73,9 @@ export async function buildSite(options: SiteOptions) {
   outputs.push(out + 'demo/index.html');
   if (options.static) {
     // mindwire-serve 动态生成的两个 config.js，这里按浏览器实际访问的地址算
-    await Bun.write(www + 'config.js', 'window.MINDWIRE_CONFIG = { allowOrigins: [location.origin] };\n');
+    // 静态托管（GitHub Pages 默认给所有文件加 Access-Control-Allow-Origin: *）让浏览器安全探测失去判断依据，这里关掉；
+    // 这类部署也没有 CSP，只适合演示，不适合接真实业务
+    await Bun.write(www + 'config.js', "window.MINDWIRE_CONFIG = { allowOrigins: [location.origin], securityProbe: 'off' };\n");
     await Bun.write(out + 'demo/config.js', "window.BIZ_CONFIG = { agentOrigins: [location.origin], agentUrl: new URL('../', location.href).href };\n");
     await Bun.write(out + '.nojekyll', '');
     // 静态托管按目录找 index.html（mindwire-serve 把 / 映射到 console.html）
