@@ -1,0 +1,139 @@
+<img src="design/icon/mindwire-icon.svg" width="96" alt="MindWire">
+
+# MindWire
+
+**Let AI agents call your web app's functions, instead of clicking its pixels.**
+
+[Live demo](https://kinka.github.io/mindwire/) · [中文](README.md) · [npm](https://www.npmjs.com/package/@kinka/mindwire) · MIT
+
+![MindWire demo: ask, approve, done](design/demo.gif)
+
+Most "AI operates the web" approaches look at screenshots and simulate clicks. MindWire takes the other road: **the page declares what it can do** (a few "page skills"), and an agent calls them directly, with the user's own logged-in session.
+
+- **In the browser, no relay server.** The agent runs in the same browser (side panel, popup or embedded) and talks to the page over `postMessage`. Model requests go straight from the browser to your model gateway; the server only serves static files.
+- **Zero capability by default.** No shell, no file system, no arbitrary requests. The agent can only call functions the page registered, so it can never do more than the user can do on that page.
+- **Writes need approval.** Every `sideEffect: 'write'` call shows an approval card with what will change; nothing runs unless the user clicks. Writes are also rate-limited (10 per minute by default) and tagged with request headers so your backend can tell agent calls apart.
+- **One skill spec, two transports.** The same `skills` array works with MindWire (agent in the browser) and with PageWire (any remote MCP client through a relay).
+
+The [live demo](https://kinka.github.io/mindwire/) runs without an API key: pick "先看演示（不连模型）" (*demo without a model*) and a scripted model drives the real skill calls, approval card and page updates. Put in your own key to use a real model. The UI text is in Chinese for now; English UI is on the roadmap.
+
+## Quick start
+
+Add one script tag and describe what the page can do:
+
+```html
+<script src="https://agents.example.com/mindwire/page-sdk.js"></script>
+<script>
+  MindWire.init({
+    bizId: 'tickets',
+    skills: [{
+      id: 'tickets', name: 'Tickets', description: 'List and create tickets',
+      actions: {
+        list: { description: 'List tickets', sideEffect: 'none', handler: (p) => ({ ok: true, data: listTickets(p) }) },
+        create: { description: 'Create a ticket', sideEffect: 'write', params: { title: 'required, the title' },
+                  handler: (p) => ({ ok: true, outcome: 'committed', data: createTicket(p) }) },
+      },
+    }],
+  });
+</script>
+```
+
+A ✦ button appears in the corner. Open it and you have an agent that can list and create tickets on this page, asking before every write.
+
+With npm:
+
+```sh
+npm i @kinka/mindwire                  # page SDK + agent; for runtime / console also install the peers:
+                                       #   @earendil-works/pi-agent-core @earendil-works/pi-ai
+npm i @kinka/pagewire                  # browser connector for remote (MCP) agents
+npx @kinka/pagewire-relay --port 8010  # the MCP relay (Node ≥ 20)
+```
+
+```ts
+import { init, addSkills } from '@kinka/mindwire/page';
+
+init({ bizId: 'orders', agentUrl: 'https://agents.example.com/mindwire/', skills: [navSkill] });
+// modules register their own skills while mounted
+useEffect(() => addSkills([orderDetailSkill, refundSkill], { owner: 'OrderDetail' }), []);
+```
+
+## How it works
+
+```text
+A embed:  agent page ──iframe──▶ business page          page trusts window.parent
+B popup:  agent page ──window.open──▶ business page     page trusts window.opener
+C panel:  business page ──iframe──▶ agent page (side)   what MindWire.init sets up
+```
+
+- Each side only talks to structural peers (parent, opener, its own iframe) **and** checks their origin against an allowlist.
+- Before every turn the agent fetches the page's current skill list and exposes each skill as a model tool (`<page>__<skill>` with an `action` enum). Pages with many skills fold them by domain; the agent opens a domain when it needs it.
+- The page can attach a short state snapshot (`state: () => ({ route, selected })`) that the model sees at the start of each turn.
+- Navigation-type actions return `afterReply`: the SDK delivers the result first, then navigates; the panel reopens on the new page and the agent continues the turn from IndexedDB.
+
+## Packages
+
+| Package / subpath | What it is |
+|---|---|
+| `@kinka/mindwire/core` | Protocol `mindwire/1`, skill spec, executor, approvals, outcomes. No dependencies. |
+| `@kinka/mindwire/page` | Page SDK: `init`, `addSkills`, the floating panel. Also shipped prebuilt as `dist/page-sdk.js` (`window.MindWire`). |
+| `@kinka/mindwire/agent` | Connect to pages: `PageHub`, `pageTools`, `defineAgent`. Use this if you already have your own agent. |
+| `@kinka/mindwire/runtime` | `AgentRuntime`: direct model calls (Anthropic Messages, OpenAI Responses, Chat Completions), persisted sessions, resume across navigation, retries, context trimming. |
+| `@kinka/mindwire/chat` | `ChatPanel`: settings and onboarding, approval cards, history, usage meter. |
+| `@kinka/mindwire/console` | A ready-made agent page (console / side panel) with plugins. |
+| `@kinka/mindwire/site` | The demo site pieces: home entry, the "how it works" animation, the scripted demo model. |
+| `@kinka/mindwire/build` | `build` (SDK + console) and `buildSite` (console + guide + tickets demo + security docs; `static: true` for GitHub Pages). |
+| `mindwire-serve` (bin) | Static server for deployments, with CSP headers and `config.js`. |
+| `@kinka/pagewire`, `@kinka/pagewire-relay` | Same skills for remote agents: browser connector + MCP relay (pairing code, discovery, host binding). |
+
+## Your own deployment
+
+A deployment can host several agents (`?agent=<id>`). They share the runtime and differ in prompt, extra tools and which business pages they connect to:
+
+```ts
+import { defineAgent } from '@kinka/mindwire/agent';
+import { startConsole } from '@kinka/mindwire/console';
+
+defineAgent({ id: 'crm', name: 'CRM assistant', bizIds: ['crm'], systemPrompt: () => 'You are the CRM assistant…' });
+startConsole(window.MINDWIRE_CONFIG);
+```
+
+```ts
+import { buildSite } from '@kinka/mindwire/build';
+await buildSite({ outdir: './dist', consoleEntry: './src/main.ts' });
+```
+
+```sh
+mindwire-serve --public-origin https://agents.example.com --base /mindwire \
+  --dist ./dist/www --mount /demo/=./dist/demo --mount /guide/=./dist/guide \
+  --allow-origin https://crm.example.com --llm-url https://gateway.example.com/ --lock llm,mcp
+```
+
+`mindwire-serve` sends a CSP by default (own scripts only, embedding limited to allowed pages, images limited to the site, optional `--allow-connect` egress allowlist), probes at startup whether the browser's same-origin policy was turned off, and can lock the model endpoint and the MCP server list (`--lock llm,mcp`).
+
+## Security model
+
+- The agent only gets the skills the page registered, running with the user's own session; the backend authorizes as usual.
+- Writes are approved one by one in the agent's window (fail-closed: no acknowledgement within 3 s means no execution), rate-limited, and carry `x-mindwire-source: agent` so the backend can narrow permissions or audit.
+- Page results are written with `textContent`; model text is never turned into HTML.
+- Browser-side controls protect the user against third parties (malicious sites, injected scripts, prompt injection). They cannot stop a user who modifies their own browser. Controls that must hold against the user (allowed models, sensitive data, audit) belong on the server: model gateway, MCP proxy, network egress.
+- Main residual risk: an authorized business page that is itself compromised by XSS can feed the agent false data.
+
+Longer write-ups (in Chinese) live in [`packages/mindwire/site/security/`](packages/mindwire/site/security/): architecture and trust boundaries, a comparison with desktop agents (WorkBuddy), and a security Q&A with the governance roadmap.
+
+## Related
+
+- **WebMCP** (`navigator.modelContext`) is a browser proposal for the same idea: pages exposing tools to agents. MindWire works today in every modern browser and adds the in-page agent, approval cards and cross-page resume. A WebMCP adapter (wrapping tools registered with `registerTool` as a MindWire executor) is on the roadmap.
+- **Computer use / browser automation** agents work on any site without integration; MindWire needs a few lines in the page, in exchange for calls that are fast, exact and scoped to what the page allows.
+
+## Develop
+
+```sh
+bun install
+bun run dev        # agent http://localhost:5180/, business page http://localhost:5181/ (two origins)
+bun run site       # the whole site http://127.0.0.1:5190/: console + /demo/ + /guide/
+bun test && bun run typecheck && bun run build
+```
+
+## License
+
+MIT
