@@ -50,8 +50,7 @@ export function fillDraft(fields: Partial<Draft>) {
     (draft as any)[key] = String(value).slice(0, 80);
     filledByAgent.add(key);
   }
-  render();
-  document.getElementById('new-form')?.scrollIntoView({ block: 'center' });
+  renderDialog();
 }
 
 /** 新建一张（表单提交和 create 技能共用）。 */
@@ -78,35 +77,54 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string,
   return node;
 };
 
-function formView(): HTMLElement {
-  if (!draft) return el('button', { type: 'button', className: 'new-btn', textContent: tx('＋ 新建工单', '+ New ticket'), onclick: () => { draft = { ...EMPTY }; filledByAgent = new Set(); render(); } });
+// 新建表单是一个非模态 <dialog>（show()，不是 showModal()）：模态会让页面其余部分失效，MindWire 面板也在其中，
+// 用户就没法在表单开着时继续让智能体改字段。dialog 常驻 body，只在表单状态变化时重画，列表重绘不会抢走焦点。
+const dialog = el('dialog', { id: 'new-dialog', ariaLabel: tx('新建工单', 'New ticket') });
+document.body.append(dialog);
+dialog.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeDraft(); } });
+
+function closeDraft() { draft = null; filledByAgent = new Set(); renderDialog(); }
+
+/** byUser：用户点「新建」打开的，焦点放到标题；智能体代填的，焦点留在原处（用户可能正在面板里打字）。 */
+function renderDialog(byUser = false) {
+  if (!draft) { if (dialog.open) dialog.close(); dialog.replaceChildren(); return; }
   const d = draft;
   const mark = (key: keyof Draft, input: HTMLInputElement | HTMLSelectElement) => {
     if (filledByAgent.has(key)) input.classList.add('ai-filled');
-    input.oninput = () => { (d as any)[key] = input.value; filledByAgent.delete(key); input.classList.remove('ai-filled'); };
+    input.oninput = () => { (d as any)[key] = input.value; filledByAgent.delete(key); input.classList.remove('ai-filled'); if (!filledByAgent.size) dialog.querySelector('.ai-note')?.remove(); };
     return input;
   };
-  const title = mark('title', el('input', { name: 'title', value: d.title, placeholder: tx('一句话描述问题', 'Describe the problem in one line') }));
+  const title = mark('title', el('input', { name: 'title', value: d.title, required: true, placeholder: tx('一句话描述问题', 'Describe the problem in one line') }));
   const priority = mark('priority', el('select', { name: 'priority' }, ...(['P0', 'P1', 'P2'] as const).map((p) => el('option', { value: p, textContent: p, selected: p === d.priority }))));
   const assignee = mark('assignee', el('input', { name: 'assignee', value: d.assignee, placeholder: tx('不填为未指派', 'Leave empty for unassigned') }));
   const form = el('form', { id: 'new-form' },
-    el('b', { textContent: tx('新建工单', 'New ticket') }),
+    el('div', { className: 'row head' }, el('b', { textContent: tx('新建工单', 'New ticket') }), el('button', { type: 'button', className: 'x', textContent: '×', title: tx('关闭（Esc）', 'Close (Esc)'), onclick: closeDraft })),
     el('label', {}, tx('标题', 'Title'), title),
     el('label', {}, tx('优先级', 'Priority'), priority),
     el('label', {}, tx('处理人', 'Assignee'), assignee),
     ...(filledByAgent.size ? [el('p', { className: 'ai-note', textContent: tx('黄框是智能体代填的，检查后由你点「提交」。', 'Fields in yellow were filled in by the agent. Check them, then click Submit yourself.') })] : []),
     el('div', { className: 'row' },
       el('button', { type: 'submit', className: 'primary', textContent: tx('提交', 'Submit') }),
-      el('button', { type: 'button', textContent: tx('取消', 'Cancel'), onclick: () => { draft = null; filledByAgent = new Set(); render(); } })));
+      el('button', { type: 'button', textContent: tx('取消', 'Cancel'), onclick: closeDraft })));
   form.onsubmit = (e) => {
     e.preventDefault();
     if (!d.title.trim()) { title.focus(); return; }
     const ticket = createTicket({ title: d.title.trim(), priority: d.priority, assignee: d.assignee.trim() });
-    draft = null; filledByAgent = new Set(); selected = ticket.id;
+    selected = ticket.id;
+    closeDraft();
     render();
   };
-  return form;
+  dialog.replaceChildren(form);
+  if (!dialog.open) {
+    const before = document.activeElement as HTMLElement | null;
+    dialog.show(); // show() 会把焦点移进弹框，下面按来源纠正
+    if (byUser) title.focus();
+    else if (before && before !== document.body) before.focus();
+    else (document.activeElement as HTMLElement | null)?.blur();
+  }
 }
+
+const newButton = () => el('button', { type: 'button', className: 'new-btn', textContent: tx('＋ 新建工单', '+ New ticket'), onclick: () => { if (!draft) { draft = { ...EMPTY }; filledByAgent = new Set(); } renderDialog(true); } });
 
 function detailView(list: Ticket[]): HTMLElement | null {
   const t = list.find((x) => x.id === selected);
@@ -143,7 +161,7 @@ export function render() {
       return tr;
     }));
   const detail = detailView(list);
-  app.replaceChildren(el('h2', { textContent: tx('工单列表', 'Tickets') }), el('div', { className: 'toolbar' }, filters, formView()), table, ...(detail ? [detail] : []));
+  app.replaceChildren(el('h2', { textContent: tx('工单列表', 'Tickets') }), el('div', { className: 'toolbar' }, filters, newButton()), table, ...(detail ? [detail] : []));
 }
 render();
 
