@@ -2,3 +2,6 @@ node_modules/
 dist/
 .site/
 .pages/
+
+# 推广稿（本地草稿，不进仓库）
+launch/
