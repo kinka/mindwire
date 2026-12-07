@@ -19,6 +19,21 @@ The [live demo](https://kinka.github.io/mindwire/) runs without an API key: pick
 
 The UI (panel, console, approval cards) speaks English and Chinese and follows the browser language; force one with `?lang=en|zh` or `init({ lang })`. The integration guide and the security write-ups are in Chinese for now.
 
+## Why front-end only
+
+Many companies want agents but don't dare to let them loose. Once an agent holds a shell, a file system, a service account or a broad token, it can do more than any business system's permission model was designed for. OWASP calls this [Excessive Agency](https://genai.owasp.org/llmrisk/llm062025-excessive-agency/): too much functionality, too many permissions, too much autonomy. In practice it shows up as a security review that never ends: a new service with network egress, credentials to hold, its own permissions and audit trail.
+
+MindWire gives the agent no new capability and no new privilege, so there is little new to review:
+
+- **Capability is capped at what the page registered.** No shell, no files, no arbitrary requests.
+- **Privilege is capped at the user.** Skills run with the user's own session and the backend authorizes as usual. There's no service account or long-lived token for the agent, so nothing to leak.
+- **Autonomy is capped per write.** Every write is approved by the user, rate-limited in the page, and tagged with `x-mindwire-source: agent` so the backend can narrow permissions or audit.
+- **No new server.** No agent service, no relay; the server only serves static files. Egress is the model gateway (plus MCP servers the user adds, which a deployment can lock), so policy lives in one place.
+- **Prompt injection stays inside the box.** Injected instructions in page content find no arbitrary-request channel, and anything that changes data needs a click.
+
+The price is a few lines of integration per page, and the agent can only do what the page allows. That is the point.
+
+
 ## Quick start
 
 Add one script tag and describe what the page can do:
