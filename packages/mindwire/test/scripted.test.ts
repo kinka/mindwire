@@ -3,8 +3,8 @@ import type { Context } from '@earendil-works/pi-ai';
 import { plan } from '../site/scripted.ts';
 
 const tools = [{ name: 'tickets__tickets' }, { name: 'tickets__view' }] as Context['tools'];
-const ask = (text: string, extra: any[] = [], withTools = true): Context =>
-  ({ messages: [{ role: 'user', content: [{ type: 'text', text }, { type: 'text', text: '<page-context>…</page-context>' }] }, ...extra], tools: withTools ? tools : [] }) as any;
+const ask = (text: string, extra: any[] = [], withTools = true, page = '…'): Context =>
+  ({ messages: [{ role: 'user', content: [{ type: 'text', text }, { type: 'text', text: `<page-context>${page}</page-context>` }] }, ...extra], tools: withTools ? tools : [] }) as any;
 const called = (action: string, params: object) => ({ role: 'assistant', content: [{ type: 'toolCall', id: 'c1', name: 'tickets__tickets', arguments: { action, params } }] });
 const result = (data: unknown, isError = false) => ({ role: 'toolResult', toolCallId: 'c1', isError, content: [{ type: 'text', text: JSON.stringify(data) }], details: data });
 
@@ -24,6 +24,16 @@ describe('scripted demo model', () => {
     expect(created.call).toEqual({ name: 'tickets__view', arguments: { action: 'highlight', params: { id: 'T-105' } } });
     const after = { role: 'assistant', content: [{ type: 'toolCall', id: 'c2', name: 'tickets__view', arguments: { action: 'highlight', params: { id: 'T-105' } } }] };
     expect(plan(ask('新建工单', [called('create', {}), result({ id: 'T-105' }), after, result({ highlighted: 'T-105' })])).text).toContain('T-105');
+  });
+  test('drives the page UI: fill the form without submitting, select a row, close "this one"', () => {
+    expect(plan(ask('帮我填一张标题为『日志丢失』的 P1 工单，先别提交')).call).toEqual({ name: 'tickets__view', arguments: { action: 'fill', params: { title: '日志丢失', priority: 'P1' } } });
+    expect(plan(ask('Draft a ticket titled "Logs go missing"')).call?.arguments).toEqual({ action: 'fill', params: { title: 'Logs go missing' } });
+    expect(plan(ask('打开 T-102')).call).toEqual({ name: 'tickets__view', arguments: { action: 'select', params: { id: 'T-102' } } });
+    const selected = JSON.stringify({ page: { view: 'list', selected: { id: 'T-102', title: 'x' } } });
+    expect(plan(ask('关闭这张', [], true, selected)).call?.arguments).toEqual({ action: 'close', params: { id: 'T-102' } });
+    expect(plan(ask('close this one', [], true, JSON.stringify({ page: { selected: null } }))).text).toContain('No ticket is selected');
+    const filled = { role: 'assistant', content: [{ type: 'toolCall', id: 'c1', name: 'tickets__view', arguments: { action: 'fill', params: {} } }] };
+    expect(plan(ask('帮我填', [filled, result({ submitted: false })])).text).toContain('不会替你点');
   });
   test('a rejected or failed call is reported, not retried', () => {
     const reply = plan(ask('新建工单', [called('create', {}), result('用户拒绝', true)]));

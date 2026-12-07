@@ -2,7 +2,7 @@
 // 调一次 MindWire.init 就完成接入：协议、悬浮按钮、面板、跳转续跑、审批卡都由 SDK 负责。
 // 这里只有 import type，打出来的 biz.js 里不含任何 MindWire 代码。
 import type { ActionResult, ConfirmOutcome, InitOptions, MindWirePage, SkillDefinition } from '../../src/page/index.ts';
-import { load, save, setFilter, snapshot, summary, tx, view, type Filter, type Ticket } from './tickets.ts';
+import { createTicket, fillDraft, load, pageState, save, select, setFilter, snapshot, summary, tx, view, type Filter, type Ticket } from './tickets.ts';
 
 // 允许哪些智能体连本页：MindWire 自己（面板）之外，本地还放行别的应用的智能体面板（见 examples/tickets/serve.ts 的 EXTRA_ORIGINS）。
 // 由服务端生成的 config.js 给出：examples/tickets/serve.ts，或 mindwire-serve 挂载的演示目录
@@ -35,10 +35,7 @@ const skills: SkillDefinition[] = [{
       confirm: (p) => ({ title: tx('新建工单', 'New ticket'), fields: [{ label: tx('标题', 'Title'), value: String(p.title) }, { label: tx('优先级', 'Priority'), value: String(p.priority) }, { label: tx('处理人', 'Assignee'), value: String(p.assignee || tx('未指派', 'Unassigned')) }], confirmText: tx('新建', 'Create') }),
       handler: (p) => {
         if (!['P0', 'P1', 'P2'].includes(String(p.priority))) return { ok: false, error: tx('priority 只能是 P0 / P1 / P2', 'priority must be P0 / P1 / P2') };
-        const list = load();
-        const id = `T-${Math.max(100, ...list.map((t) => Number(t.id.slice(2)))) + 1}`;
-        const ticket: Ticket = { id, title: String(p.title).slice(0, 80), priority: p.priority as Ticket['priority'], status: 'open', assignee: String(p.assignee || tx('未指派', 'Unassigned')), createdAt: new Date().toISOString().slice(0, 10) };
-        save([...list, ticket]);
+        const ticket = createTicket({ title: String(p.title), priority: p.priority as Ticket['priority'], assignee: String(p.assignee || '') });
         return { ok: true, data: summary(ticket) };
       },
     },
@@ -64,7 +61,7 @@ const skills: SkillDefinition[] = [{
 }, {
   id: 'view',
   name: tx('页面视图', 'Page view'),
-  description: '工单台页面本身：读取用户正在看的内容（含统计页数字）、切换筛选、高亮某张工单、跳到统计页。',
+  description: '工单台页面本身：读取用户正在看的内容（含统计页数字）、切换筛选、选中并展开一张工单、替用户填新建表单、高亮某张工单、跳到统计页。',
   domains: ['ops'],
   actions: {
     read: {
@@ -80,6 +77,33 @@ const skills: SkillDefinition[] = [{
         if (view !== 'list') return { ok: false, error: tx('当前在统计页，先用 goto 跳到 list', 'On the stats view; use goto to switch to list first') };
         if (!['all', 'open', 'closed'].includes(String(p.status))) return { ok: false, error: tx('status 只能是 all / open / closed', 'status must be all / open / closed') };
         setFilter(p.status as Filter); return { ok: true, data: { filter: p.status } };
+      },
+    },
+    select: {
+      description: '在列表里选中一张工单并展开详情面板（用户也可以自己点行选中）。id 传空字符串取消选中。',
+      sideEffect: 'ui',
+      paramsSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string', description: '如 T-101；空字符串表示取消选中' } } },
+      handler: (p) => {
+        if (view !== 'list') return { ok: false, error: tx('当前在统计页，先用 goto 跳到 list', 'On the stats view; use goto to switch to list first') };
+        const id = String(p.id || '');
+        if (!id) { select(null); return { ok: true, data: { selected: null } }; }
+        const t = load().find((x) => x.id === id);
+        if (!t) return { ok: false, error: tx(`没有工单 ${id}`, `No ticket ${id}`) };
+        if (!document.getElementById(id)) setFilter('all'); // 被筛选掉了就切回全部，让用户看得到
+        select(id);
+        document.getElementById(id)?.scrollIntoView({ block: 'center' });
+        return { ok: true, data: { selected: summary(t) } };
+      },
+    },
+    fill: {
+      description: '替用户填写页面上的「新建工单」表单，只填不提交：填过的字段标黄，由用户检查后自己点「提交」。用户说「帮我填/起个草稿/先别建」时用它；要直接建好用 tickets.create。',
+      sideEffect: 'ui',
+      paramsSchema: { type: 'object', properties: { title: { type: 'string' }, priority: { type: 'string', description: 'P0 | P1 | P2' }, assignee: { type: 'string' } } },
+      handler: (p) => {
+        if (view !== 'list') return { ok: false, error: tx('当前在统计页，先用 goto 跳到 list', 'On the stats view; use goto to switch to list first') };
+        if (p.priority !== undefined && !['P0', 'P1', 'P2'].includes(String(p.priority))) return { ok: false, error: tx('priority 只能是 P0 / P1 / P2', 'priority must be P0 / P1 / P2') };
+        fillDraft({ title: p.title as string | undefined, priority: p.priority as Ticket['priority'] | undefined, assignee: p.assignee as string | undefined });
+        return { ok: true, data: { filled: pageState().newTicketForm, submitted: false, next: tx('等用户检查并点「提交」', 'Waiting for the user to check the form and click Submit') } };
       },
     },
     highlight: {
@@ -114,6 +138,8 @@ const mw = MindWire.init({
   allowOrigins: BIZ_CONFIG.agentOrigins,
   domains: [{ id: 'ops', label: tx('运维', 'Ops'), oneLiner: tx('工单与处理进度', 'Tickets and their progress') }],
   skills,
+  // 每轮附给模型：在哪个视图、选中了哪张、表单填到哪了。用户说「这张」「刚才那个表单」时靠它
+  state: pageState,
   log: (line) => { const el = document.getElementById('wire-log'); if (el) el.textContent = `${new Date().toLocaleTimeString()} ${line}\n` + el.textContent!.slice(0, 2000); },
 });
 document.getElementById('instance')!.textContent = mw.info.instance.slice(0, 8);

@@ -16,9 +16,28 @@
   main { padding: 16px 20px; max-width: 900px; }
   table { border-collapse: collapse; width: 100%; background: #fff; }
   th, td { border-bottom: 1px solid #d8dee4; padding: 8px 10px; text-align: left; }
-  .filters { margin-bottom: 10px; display: flex; gap: 6px; }
+  .toolbar { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 10px; }
+  .filters { display: flex; gap: 6px; }
   .filters button { border: 1px solid #d0d7de; background: #fff; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
   .filters button.on { background: #ddf4ff; border-color: #54aeff; }
+  .new-btn { border: 1px solid #1f883d; background: #1f883d; color: #fff; border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+  #new-form { display: grid; gap: 6px; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 10px 12px; min-width: 300px; }
+  #new-form label { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 8px; font-size: 13px; color: #57606a; }
+  #new-form input, #new-form select { font: inherit; padding: 4px 6px; border: 1px solid #d0d7de; border-radius: 6px; }
+  #new-form .ai-filled { background: #fff8c5; border-color: #d4a72c; }
+  #new-form .ai-note { margin: 0; font-size: 12px; color: #9a6700; }
+  #new-form .row, #detail .row { display: flex; gap: 8px; align-items: center; }
+  #new-form button { border: 1px solid #d0d7de; background: #fff; border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+  #new-form button.primary { background: #1f883d; border-color: #1f883d; color: #fff; }
+  tr[id] { cursor: pointer; }
+  tr[id]:hover { background: #f6f8fa; }
+  tr.selected, tr.selected:hover { background: #ddf4ff; }
+  #detail { margin-top: 12px; background: #fff; border: 1px solid #54aeff; border-radius: 8px; padding: 10px 12px; display: grid; gap: 4px; }
+  #detail .row { justify-content: space-between; }
+  #detail .row button { border: 0; background: none; font-size: 18px; cursor: pointer; color: #57606a; }
+  #detail div:not(.row) { display: grid; grid-template-columns: 64px 1fr; font-size: 13px; }
+  #detail div span { color: #57606a; }
+  #detail .hint { margin: 4px 0 0; font-size: 12px; color: #57606a; }
   tr.flash { animation: flash 1.6s ease-out; }
   @keyframes flash { from { background: #fff8c5; } to { background: transparent; } }
   #wire-log { font: 11px/1.4 ui-monospace, monospace; color: #57606a; white-space: pre-wrap; max-height: 120px; overflow: auto; margin: 16px 20px; }
