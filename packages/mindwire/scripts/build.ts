@@ -47,6 +47,11 @@ export type SiteOptions = {
   /** 控制台入口，默认 site/main.ts（内置智能体 + 首页入口）；自己的入口里 import { mountEntry } from '<包名>/site' */
   consoleEntry?: string;
   minify?: boolean;
+  /**
+   * 纯静态站点（GitHub Pages 之类，不用 mindwire-serve）：控制台在 <outdir>/ 根上，demo/、guide/ 在它下面；
+   * config.js 写成文件、按访问地址取 origin，Demo 页直接引 ../page-sdk.js。没有 CSP 响应头（静态托管设不了响应头）。
+   */
+  static?: boolean;
 };
 
 /**
@@ -58,12 +63,23 @@ export async function buildSite(options: SiteOptions) {
   const out = options.outdir.replace(/\/?$/, '/');
   const site = pkg + 'site/';
   await rm(out, { recursive: true, force: true });
-  const outputs = await build({ consoleEntry: options.consoleEntry ?? site + 'main.ts', outdir: out + 'www', minify: options.minify });
+  const www = options.static ? out : out + 'www/';
+  const outputs = await build({ consoleEntry: options.consoleEntry ?? site + 'main.ts', outdir: www.slice(0, -1), minify: options.minify });
   const demo = await Bun.build({ entrypoints: [site + 'demo/biz.ts'], outdir: out + 'demo', target: 'browser', minify: options.minify ?? true, sourcemap: 'linked', naming: '[name].[ext]' });
   if (!demo.success) { for (const log of demo.logs) console.error(log); throw new Error('build failed'); }
   outputs.push(...demo.outputs.map((o) => o.path));
-  await cp(site + 'demo/index.html', out + 'demo/index.html');
+  const demoHtml = await readFile(site + 'demo/index.html', 'utf8');
+  await Bun.write(out + 'demo/index.html', options.static ? demoHtml.replace('<!--MINDWIRE_SDK-->', '<script src="../page-sdk.js"></script>') : demoHtml);
   outputs.push(out + 'demo/index.html');
+  if (options.static) {
+    // mindwire-serve 动态生成的两个 config.js，这里按浏览器实际访问的地址算
+    await Bun.write(www + 'config.js', 'window.MINDWIRE_CONFIG = { allowOrigins: [location.origin] };\n');
+    await Bun.write(out + 'demo/config.js', "window.BIZ_CONFIG = { agentOrigins: [location.origin], agentUrl: new URL('../', location.href).href };\n");
+    await Bun.write(out + '.nojekyll', '');
+    // 静态托管按目录找 index.html（mindwire-serve 把 / 映射到 console.html）
+    await cp(www + 'console.html', www + 'index.html');
+    outputs.push(www + 'config.js', out + 'demo/config.js', out + '.nojekyll', www + 'index.html');
+  }
 
   const { name } = JSON.parse(await readFile(pkg + 'package.json', 'utf8')) as { name: string };
   for (const file of await readdir(site + 'guide')) {
@@ -77,6 +93,6 @@ export async function buildSite(options: SiteOptions) {
 }
 
 if (import.meta.main) {
-  const { values } = parseArgs({ options: { site: { type: 'string' } } });
-  console.log((values.site ? await buildSite({ outdir: values.site }) : await build()).join('\n'));
+  const { values } = parseArgs({ options: { site: { type: 'string' }, static: { type: 'boolean', default: false } } });
+  console.log((values.site ? await buildSite({ outdir: values.site, static: values.static }) : await build()).join('\n'));
 }

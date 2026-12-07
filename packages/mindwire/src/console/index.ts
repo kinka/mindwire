@@ -3,5 +3,5 @@
 //   import './my-agents.ts';                        // defineAgent(...)
 //   startConsole(window.MINDWIRE_CONFIG, { plugins: [myPlugin] });
 // 页面模板是包里的 console.html（构建产物 dist/console.html）。
-export { startConsole, pickAgent, type ConsoleConfig, type ConsolePlugin, type PluginContext, type PluginInstance } from './app.ts';
+export { startConsole, pickAgent, type ConsoleConfig, type ConsolePlugin, type PluginContext, type PluginInstance, type ScriptedMode } from './app.ts';
 export { default as defaultAgent } from './default-agent.ts';

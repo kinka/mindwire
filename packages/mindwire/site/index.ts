@@ -2,3 +2,4 @@
 // 自己的部署要加智能体或预置 MCP：照 site/main.ts 写一个入口，mountEntry() 后 startConsole。
 export { mountEntry, type EntryOptions } from './entry.ts';
 export { mountFlow } from './flow.ts';
+export { plan as scriptedPlan, scriptedStream } from './scripted.ts';

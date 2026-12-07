@@ -2,7 +2,13 @@
 
 # MindWire
 
-让智能体直接调用业务网页的能力。
+**让智能体直接调用网页的功能，而不是看着屏幕去点。**
+
+[在线 Demo](https://kinka.github.io/mindwire/) · [English](README.en.md) · [npm](https://www.npmjs.com/package/@kinka/mindwire) · MIT
+
+![MindWire 演示：提问、审批、完成](design/demo.gif)
+
+在线 Demo 不用 Key 也能体验：选「先看演示（不连模型）」，由预设脚本代替模型，技能调用、审批卡、页面联动都是真的；填自己的 Key 就换成真实模型。
 
 业务页声明几个「页面技能」，智能体就能读页面上的数据、在页面上办事，用的是用户在那个页面的登录态。同一套技能规范有两条传输：
 
@@ -49,7 +55,7 @@ examples/tickets/         本地两 origin 的 dev 服务（工单台源文件�
 | `@kinka/mindwire/chat` | 通用对话面板 `ChatPanel`（接在 AgentRuntime 上）：模型设置与首次引导、审批卡、历史、用量条，宿主用选项、钩子和插槽扩展；`ICONS` 是面板同款线性图标，宿主按钮用 `class="mw-icon"` + `data-tip` 得到同款提示气泡（`mw-icon-sm` 小号，`mw-tip-up` / `mw-tip-start` 调气泡方向） | 同上 |
 | `@kinka/mindwire/console` | 现成的智能体页面（控制台 / 浮层面板），基于 `chat`，支持插件 | 同上 |
 | `@kinka/mindwire/build` | 构建 `page-sdk.js`、`console.js`、`console.html`；`buildSite` 构建整个站点 | Bun |
-| `@kinka/mindwire/site` | 站点首页入口 `mountEntry`（接入指南、工单 Demo、安全说明链接）、演示动画 `mountFlow` | 无 |
+| `@kinka/mindwire/site` | 站点首页入口 `mountEntry`（接入指南、工单 Demo、安全说明链接）、演示动画 `mountFlow`、演示模式的脚本模型 `scriptedStream` | `pi-ai`（peer，只有脚本模型用） |
 | `mindwire-serve`（bin） | 部署用的静态服务 | Bun |
 
 ```sh
@@ -238,6 +244,10 @@ await buildSite({ outdir: './dist', consoleEntry: './src/main.ts' });   // dist/
 ```sh
 mindwire-serve --dist ./dist/www --mount /demo/=./dist/demo --mount /guide/=./dist/guide ...
 ```
+
+`buildSite({ static: true })`（命令行 `bun packages/mindwire/scripts/build.ts --site <目录> --static`）产出纯静态站点，放到 GitHub Pages 之类的静态托管就能用：控制台在根上，`config.js` 写成文件、按访问地址取 origin。静态托管设不了响应头，所以没有 CSP；在线 Demo 就是这样发布的（`.github/workflows/pages.yml`）。
+
+演示模式：`startConsole(config, { scripted: { streamFn } })` 让没配模型的用户可以点「先看演示」，用一个不连模型的 `streamFn` 走剧本（站点用的是 `site/scripted.ts`，只认工单 Demo）。用户保存了能用的模型设置后自动退出。
 
 指南里的 SDK 地址和控制台地址按浏览器实际访问的地址生成，换域名、换部署前缀不用改源码；npm 示例里的包名取本包 `package.json` 的 `name`。
 

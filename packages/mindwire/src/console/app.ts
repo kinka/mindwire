@@ -5,6 +5,7 @@
 // - 顶层打开：控制台，可以嵌入 / 弹窗打开业务页；
 // - 被 MindWire.init 的浮层嵌入（父页讲 mindwire/1）：只留对话，标题栏有「收起」；
 // - 被别的页面 SDK 当面板嵌入：由插件（ConsolePlugin）接管和父页的通信，外壳是对方的。
+import type { StreamFn } from '@earendil-works/pi-agent-core';
 import { PageHub, type ComposeEvent, type PageConn } from '../agent/hub.ts';
 import { McpHub, mcpStore, type McpPreset } from '../agent/mcp.ts';
 import * as models from '../agent/model.ts';
@@ -92,7 +93,14 @@ export function pickAgent(config: ConsoleConfig, search = location.search): { pr
   return { profile: getAgent(wanted)! };
 }
 
-export function startConsole(config: ConsoleConfig, options: { plugins?: ConsolePlugin[] } = {}) {
+/**
+ * 演示模式：没配模型的访客也能点「先看演示」，用一个不连模型的 streamFn 走预设剧本（例如站点的 site/scripted.ts）。
+ * 存在 localStorage，面板和控制台共用；用户保存了能用的模型设置后自动退出。
+ */
+export type ScriptedMode = { streamFn: StreamFn; label?: string; notice?: string };
+const SCRIPTED_KEY = 'mindwire.scripted';
+
+export function startConsole(config: ConsoleConfig, options: { plugins?: ConsolePlugin[]; scripted?: ScriptedMode } = {}) {
   const { profile, warning } = pickAgent(config);
   const panelMode = window.parent !== window; // 嵌在业务页里当侧栏
   document.body.classList.toggle('panel', panelMode);
@@ -108,6 +116,8 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
     : {};
   const pin = (s: models.Settings): models.Settings => ({ ...s, ...pinned, ...(config.managed?.llm ? { relay: false } : {}) });
   let settings = pin(saved.load());
+  const scripted = options.scripted;
+  const scriptedOn = () => !!scripted && localStorage.getItem(SCRIPTED_KEY) === 'on' && models.problems(settings).length > 0;
   let plugins: PluginInstance[] = [];
   let chat: ChatPanel;
   const setState = (state: AgentState) => { for (const p of plugins) p.state?.(state); hub.notifyParent({ type: 'state', state }); };
@@ -134,8 +144,10 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
     },
     onListed: (server) => { mcpErrors.delete(server.id); },
   });
+  const realStream = models.streamFn(() => settings);
   const runtime = new AgentRuntime({
     profile, hub, settings: () => settings,
+    ...(scripted ? { streamFn: ((model, context, opts) => scriptedOn() ? scripted.streamFn(model, context, opts) : realStream(model, context, opts)) as StreamFn } : {}),
     tools: () => mcp.tools(),
     onSaved: (s) => { for (const p of plugins) p.saved?.(s); },
   });
@@ -152,12 +164,19 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
     placeholder: profile.placeholder,
     settings: {
       get: () => settings,
-      set: (s) => { settings = pin(s); saved.store(settings); },
+      set: (s) => { settings = pin(s); saved.store(settings); if (!models.problems(settings).length) localStorage.removeItem(SCRIPTED_KEY); },
       ...(Object.keys(pinned).length ? { locked: { fields: Object.keys(pinned).filter((k) => k !== 'loginAuth'), note: '本部署统一指定，不能修改' } } : {}),
       baseUrlDefault: llm.baseUrl,
       loginUrl,
       sections: [mcpSection({ store: mcpServers, hub: mcp })],
       guideHint: 'Key 只保存在这个浏览器里，由浏览器直接发给模型接口（接口须允许本站跨域）。以后可以在右上角的「模型设置」里修改。',
+      ...(scripted ? {
+        guideAction: {
+          label: scripted.label ?? '先看演示（不连模型）',
+          active: scriptedOn,
+          start: () => { localStorage.setItem(SCRIPTED_KEY, 'on'); chat.notice(scripted.notice ?? '演示模式：回复来自预设脚本，不连模型；技能调用、审批卡和页面联动都是真的。在「模型设置」填自己的 Key 即可换成真实模型。'); },
+        },
+      } : {}),
     },
     historyNote: '只存在本浏览器，保留 30 天 / 最近 50 个',
     clearHistory: () => store.clear(),
@@ -184,6 +203,7 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
   });
   document.body.classList.toggle('embedded', plugins.some((p) => p.embedded));
   if (warning) chat.notice(warning, true);
+  if (scriptedOn()) chat.notice(scripted!.notice ?? '演示模式：回复来自预设脚本，不连模型。在「模型设置」填自己的 Key 即可换成真实模型。');
 
   // ---------- 页面列表 + 调试调用 ----------
   const pagesEl = $('pages');

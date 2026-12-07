@@ -3,6 +3,7 @@
 import '../src/console/default-agent.ts';
 import { startConsole, type ConsoleConfig } from '../src/console/app.ts';
 import { mountEntry } from './entry.ts';
+import { scriptedStream } from './scripted.ts';
 
 declare const MINDWIRE_CONFIG: ConsoleConfig | undefined;
 const config: ConsoleConfig = typeof MINDWIRE_CONFIG === 'object' ? MINDWIRE_CONFIG : { allowOrigins: [location.origin] };
@@ -12,4 +13,4 @@ startConsole({
   ...config,
   defaultPage  : new URL('./demo/', import.meta.url).href,
   allowOrigins : config.allowOrigins === '*' ? '*' : [...new Set([...config.allowOrigins, location.origin])],
-});
+}, { scripted: { streamFn: scriptedStream } });

@@ -36,6 +36,8 @@ export type SettingsUIOptions<S extends models.Settings> = {
   onApply?(s: S): void;
   /** 部署方锁定的字段（例如 api、baseUrl、model）：表单里只读，旁边给说明 */
   locked?: { fields: string[]; note: string };
+  /** 引导里的另一条路（例如「先看演示」）：点了收起引导；active() 为真时不再要求配置模型 */
+  guideAction?: { label: string; active(): boolean; start(): void };
 };
 
 const secret = (name: string, placeholder: string) => h('input', { name, class: 'mw-secret', autocomplete: 'off', spellcheck: false, autocapitalize: 'off', placeholder, 'data-1p-ignore': '', 'data-lpignore': 'true' });
@@ -103,7 +105,7 @@ export class SettingsUI<S extends models.Settings> {
       ...(options.guideSections ?? []).map((s) => { s.node.classList.add('mw-step'); return s.node; }),
       h('label', { class: 'mw-check' }, h('input', { type: 'checkbox', name: 'remember', checked: true }), ' 在这个浏览器记住 Key（公用电脑请取消）'),
       this.guideMsg,
-      h('div', { class: 'mw-row' }, h('button', { type: 'submit', class: 'mw-btn mw-primary', textContent: '开始使用' }), more));
+      h('div', { class: 'mw-row' }, h('button', { type: 'submit', class: 'mw-btn mw-primary', textContent: '开始使用' }), more, ...this.guideActionButton()));
     this.gfield('apiKey').addEventListener('change', () => { if (!this.guide.hidden && this.gfield('apiKey').value.trim() && !this.gfield('model').value) void this.guideModels(); });
     this.guide.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -115,11 +117,20 @@ export class SettingsUI<S extends models.Settings> {
     this.fill();
   }
 
+  private guideActionButton(): HTMLElement[] {
+    const action = this.o.guideAction;
+    if (!action) return [];
+    const button = h('button', { type: 'button', class: 'mw-btn', textContent: action.label });
+    button.onclick = () => { action.start(); this.guide.hidden = true; };
+    return [button];
+  }
+
   private field(name: string) { return this.form.elements.namedItem(name) as HTMLInputElement; }
   private gfield(name: string) { return this.guide.elements.namedItem(name) as HTMLInputElement; }
   private relayOn() { return !!this.o.relay?.available && !!(this.field('relay')?.checked); }
 
   problems(s: S = this.o.get()): string[] {
+    if (this.o.guideAction?.active()) return [];
     return [...models.problems(s, { relayAvailable: this.o.relay?.available ?? false }), ...(this.o.sections ?? []).flatMap((x) => x.problems?.(s) ?? [])];
   }
 
