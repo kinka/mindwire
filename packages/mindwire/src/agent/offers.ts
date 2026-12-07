@@ -1,6 +1,7 @@
 // 「下一步」按钮：模型提议、用户决定。超出这次要求的工作（同样的改动用到别处、顺手补一份图表）不擅自做，
 // 而是在本轮最后摆出 1–3 个按钮，用户点了才作为下一条消息发回来。
 import type { AgentTool } from '@earendil-works/pi-agent-core';
+import { t } from '../core/i18n.ts';
 
 export type Offer = { label: string; message: string };
 export const OFFER_TOOL = 'offer_next';
@@ -9,7 +10,7 @@ const DESCRIPTION = 'Show the user 1–3 buttons, each a follow-up they can star
 
 export function offerTool(show: (offers: Offer[]) => void, description = DESCRIPTION): AgentTool<any> {
   return {
-    name: OFFER_TOOL, label: '提议下一步', description,
+    name: OFFER_TOOL, label: t('提议下一步', 'Suggesting next steps'), description,
     // 纯 JSON Schema：不为一个工具引 pi-ai 主入口（会带上全部 provider）
     parameters: {
       type: 'object', required: ['options'],

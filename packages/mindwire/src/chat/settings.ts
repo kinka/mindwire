@@ -2,6 +2,7 @@
 // 宿主的额外设置（生图、搜索 key、远程工具……）作为 section 插在表单里，引导里也可以插几项。
 import * as models from '../agent/model.ts';
 import { h } from './dom.ts';
+import { t } from '../core/i18n.ts';
 
 /** 插进设置表单（或引导）的一段：自己的元素、怎么填、怎么读回、还缺什么。 */
 export type SettingsSection<S> = {
@@ -61,28 +62,28 @@ export class SettingsUI<S extends models.Settings> {
     this.list = h('datalist', { id: listId });
     const relay = options.relay;
     this.msg = h('p', { class: 'mw-msg', role: 'status' });
-    const listButton = h('button', { type: 'button', class: 'mw-btn', textContent: '获取列表' });
+    const listButton = h('button', { type: 'button', class: 'mw-btn', textContent: t('获取列表', 'Fetch list') });
     listButton.onclick = () => void this.loadModels();
     this.form = h('form', { class: 'mw-settings', hidden: true },
-      label('接口类型', h('select', { name: 'api' },
+      label(t('接口类型', 'API type'), h('select', { name: 'api' },
         h('option', { value: 'anthropic-messages', textContent: 'Anthropic Messages' }),
-        h('option', { value: 'openai-completions', textContent: 'OpenAI 兼容（Chat Completions）' }),
+        h('option', { value: 'openai-completions', textContent: t('OpenAI 兼容（Chat Completions）', 'OpenAI-compatible (Chat Completions)') }),
         h('option', { value: 'openai-responses', textContent: 'OpenAI Responses' }))),
-      ...(relay ? [h('label', { class: 'mw-check' }, h('input', { type: 'checkbox', name: 'relay' }), ' 经本站转发（', h('span', { class: 'mw-relay-note' }), '）')] : []),
-      h('label', { class: 'mw-base-row' }, h('span', { textContent: '接口地址' }), h('input', { name: 'baseUrl', placeholder: 'https://gateway.example.com', autocomplete: 'off' }), h('span', { class: 'mw-hint mw-base-note' })),
-      label('API Key', secret('apiKey', '只保存在这个浏览器里')),
-      check('remember', ' 记住密钥（否则关闭标签页即清除）'),
-      label('模型', h('span', { class: 'mw-row' }, h('input', { name: 'model', placeholder: '例如 claude-sonnet-5-5', autocomplete: 'off', list: listId } as any), listButton)),
+      ...(relay ? [h('label', { class: 'mw-check' }, h('input', { type: 'checkbox', name: 'relay' }), t(' 经本站转发（', ' Relay through this site ('), h('span', { class: 'mw-relay-note' }), t('）', ')'))] : []),
+      h('label', { class: 'mw-base-row' }, h('span', { textContent: t('接口地址', 'Endpoint URL') }), h('input', { name: 'baseUrl', placeholder: 'https://gateway.example.com', autocomplete: 'off' }), h('span', { class: 'mw-hint mw-base-note' })),
+      label('API Key', secret('apiKey', t('只保存在这个浏览器里', 'Stored only in this browser'))),
+      check('remember', t(' 记住密钥（否则关闭标签页即清除）', ' Remember the key (otherwise cleared when the tab closes)')),
+      label(t('模型', 'Model'), h('span', { class: 'mw-row' }, h('input', { name: 'model', placeholder: t('例如 claude-sonnet-5-5', 'e.g. claude-sonnet-5-5'), autocomplete: 'off', list: listId } as any), listButton)),
       this.list,
       h('span', { class: 'mw-row' },
-        label('推理强度', h('select', { name: 'thinking' }, ...[['off', '关闭'], ['low', '低'], ['medium', '中'], ['high', '高']].map(([value, text]) => h('option', { value, textContent: text })))),
-        check('vision', ' 模型能看图')),
-      label('附加请求头（每行 Name: value）', h('textarea', { name: 'headers', rows: 2, placeholder: 'x-trace-id: …' })),
+        label(t('推理强度', 'Reasoning effort'), h('select', { name: 'thinking' }, ...[['off', t('关闭', 'Off')], ['low', t('低', 'Low')], ['medium', t('中', 'Medium')], ['high', t('高', 'High')]].map(([value, text]) => h('option', { value, textContent: text })))),
+        check('vision', t(' 模型能看图', ' Model can see images'))),
+      label(t('附加请求头（每行 Name: value）', 'Extra request headers (one Name: value per line)'), h('textarea', { name: 'headers', rows: 2, placeholder: 'x-trace-id: …' })),
       ...(options.sections ?? []).map((s) => s.node),
       this.msg,
-      h('div', { class: 'mw-row' }, h('button', { type: 'submit', class: 'mw-btn mw-primary', textContent: '保存设置' })));
+      h('div', { class: 'mw-row' }, h('button', { type: 'submit', class: 'mw-btn mw-primary', textContent: t('保存设置', 'Save') })));
     if (relay) {
-      this.form.querySelector('.mw-relay-note')!.textContent = relay.note ?? (relay.available ? '同源转发，可绕过混合内容和跨域限制' : '当前部署没有配置转发');
+      this.form.querySelector('.mw-relay-note')!.textContent = relay.note ?? (relay.available ? t('同源转发，可绕过混合内容和跨域限制', 'same-origin, avoids mixed-content and CORS limits') : t('当前部署没有配置转发', 'not configured on this deployment'));
       this.field('relay').disabled = !relay.available;
       this.field('relay').addEventListener('change', () => this.showBase());
     }
@@ -92,20 +93,20 @@ export class SettingsUI<S extends models.Settings> {
 
     // ---------- 首次引导 ----------
     this.guideMsg = h('p', { class: 'mw-msg', role: 'status' });
-    const guideList = h('button', { type: 'button', class: 'mw-btn', textContent: '获取列表' });
+    const guideList = h('button', { type: 'button', class: 'mw-btn', textContent: t('获取列表', 'Fetch list') });
     guideList.onclick = () => void this.guideModels();
-    const more = h('button', { type: 'button', class: 'mw-btn', textContent: '更多设置' });
+    const more = h('button', { type: 'button', class: 'mw-btn', textContent: t('更多设置', 'More settings') });
     more.onclick = () => { this.fromGuide(); this.fill(); this.guide.hidden = true; this.form.hidden = false; };
     this.guide = h('form', { class: 'mw-settings mw-guide', hidden: true },
-      h('h3', { textContent: options.guideTitle ?? '开始之前，配置模型' }),
-      h('p', { class: 'mw-hint', textContent: options.guideHint ?? 'Key 只保存在这个浏览器里，由浏览器直接发给对应服务。以后可以在右上角的「模型设置」里修改。' }),
-      h('label', { class: 'mw-step mw-guide-base' }, h('span', { textContent: '模型接口地址' }), h('input', { name: 'baseUrl', placeholder: 'https://gateway.example.com', autocomplete: 'off' })),
-      h('label', { class: 'mw-step' }, h('span', { textContent: '模型 API Key' }), secret('apiKey', '必填'), h('span', { class: 'mw-hint mw-guide-key-note' })),
-      label('模型', h('span', { class: 'mw-row' }, h('input', { name: 'model', list: listId, placeholder: '填好 Key 后可从列表选择', autocomplete: 'off' } as any), guideList)),
+      h('h3', { textContent: options.guideTitle ?? t('开始之前，配置模型', 'First, set up a model') }),
+      h('p', { class: 'mw-hint', textContent: options.guideHint ?? t('Key 只保存在这个浏览器里，由浏览器直接发给对应服务。以后可以在右上角的「模型设置」里修改。', 'Your key stays in this browser and is sent straight to the service. You can change it later under Model settings (top right).') }),
+      h('label', { class: 'mw-step mw-guide-base' }, h('span', { textContent: t('模型接口地址', 'Model endpoint URL') }), h('input', { name: 'baseUrl', placeholder: 'https://gateway.example.com', autocomplete: 'off' })),
+      h('label', { class: 'mw-step' }, h('span', { textContent: t('模型 API Key', 'Model API key') }), secret('apiKey', t('必填', 'Required')), h('span', { class: 'mw-hint mw-guide-key-note' })),
+      label(t('模型', 'Model'), h('span', { class: 'mw-row' }, h('input', { name: 'model', list: listId, placeholder: t('填好 Key 后可从列表选择', 'Pick from the list once the key is in'), autocomplete: 'off' } as any), guideList)),
       ...(options.guideSections ?? []).map((s) => { s.node.classList.add('mw-step'); return s.node; }),
-      h('label', { class: 'mw-check' }, h('input', { type: 'checkbox', name: 'remember', checked: true }), ' 在这个浏览器记住 Key（公用电脑请取消）'),
+      h('label', { class: 'mw-check' }, h('input', { type: 'checkbox', name: 'remember', checked: true }), t(' 在这个浏览器记住 Key（公用电脑请取消）', ' Remember the key in this browser (untick on shared computers)')),
       this.guideMsg,
-      h('div', { class: 'mw-row' }, h('button', { type: 'submit', class: 'mw-btn mw-primary', textContent: '开始使用' }), more, ...this.guideActionButton()));
+      h('div', { class: 'mw-row' }, h('button', { type: 'submit', class: 'mw-btn mw-primary', textContent: t('开始使用', 'Start') }), more, ...this.guideActionButton()));
     this.gfield('apiKey').addEventListener('change', () => { if (!this.guide.hidden && this.gfield('apiKey').value.trim() && !this.gfield('model').value) void this.guideModels(); });
     this.guide.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -145,7 +146,7 @@ export class SettingsUI<S extends models.Settings> {
       const el = this.field(name) as HTMLInputElement | HTMLSelectElement | undefined;
       if (el) { el.disabled = true; el.title = this.o.locked!.note; }
     }
-    this.field('apiKey').placeholder = s.loginAuth ? '可不填：不填就用你在接口站点的登录态' : '只保存在这个浏览器里';
+    this.field('apiKey').placeholder = s.loginAuth ? t('可不填：不填就用你在接口站点的登录态', 'Optional: leave empty to use your login on the endpoint site') : t('只保存在这个浏览器里', 'Stored only in this browser');
     this.showBase();
   }
 
@@ -155,7 +156,7 @@ export class SettingsUI<S extends models.Settings> {
     const relayed = this.relayOn(), s = this.o.get();
     base.readOnly = relayed;
     base.value = relayed ? this.o.relay?.upstream ?? '' : s.baseUrl || this.o.baseUrlDefault || '';
-    note.textContent = relayed ? '经本站转发时由服务端决定；要改地址请取消上方勾选' : '';
+    note.textContent = relayed ? t('经本站转发时由服务端决定；要改地址请取消上方勾选', 'Set by the server when relayed; untick the relay above to change it') : '';
   }
 
   private read(): S {
@@ -180,7 +181,7 @@ export class SettingsUI<S extends models.Settings> {
     for (const k of ['apiKey', 'model'] as const) if (this.field(k).value !== next[k]) this.field(k).value = next[k];
     for (const section of this.o.sections ?? []) section.fill?.(next);
     const issues = this.problems(next);
-    this.msg.textContent = issues.length ? issues.join('；') : `已生效。请求地址：${models.endpoint(next, this.o.relay?.url)}`;
+    this.msg.textContent = issues.length ? issues.join(t('；', '; ')) : t(`已生效。请求地址：${models.endpoint(next, this.o.relay?.url)}`, `Saved. Requests go to ${models.endpoint(next, this.o.relay?.url)}`);
     this.o.onApply?.(next);
     return issues;
   }
@@ -198,14 +199,14 @@ export class SettingsUI<S extends models.Settings> {
 
   async loadModels(): Promise<string[]> {
     const s = this.read();
-    if (models.problems(s, { relayAvailable: this.o.relay?.available ?? false }).filter((p) => !p.includes('模型名')).length) return [];
-    this.msg.textContent = '正在获取模型列表…';
+    if (models.problems(s, { relayAvailable: this.o.relay?.available ?? false }).filter((p) => p !== models.missingModel()).length) return [];
+    this.msg.textContent = t('正在获取模型列表…', 'Fetching the model list…');
     try {
       const ids = await models.listModels(s, undefined, this.o.relay?.url);
       this.loaded = true;
       this.list.replaceChildren(...ids.map((id) => h('option', { value: id })));
       this.o.onModels?.(ids);
-      this.msg.textContent = ids.length ? `找到 ${ids.length} 个模型，可在输入框里选择。` : '接口没有返回模型。';
+      this.msg.textContent = ids.length ? t(`找到 ${ids.length} 个模型，可在输入框里选择。`, `Found ${ids.length} models; pick one in the field.`) : t('接口没有返回模型。', 'The endpoint returned no models.');
       return ids;
     } catch (error) { this.msg.textContent = (error as Error).message; return []; }
   }
@@ -215,9 +216,9 @@ export class SettingsUI<S extends models.Settings> {
     const s = this.o.get();
     const askBase = !s.relay && !s.baseUrl;
     (this.guide.querySelector('.mw-guide-base') as HTMLElement).hidden = !askBase;
-    const target = s.relay ? '本站转发' : s.baseUrl;
-    this.guide.querySelector('.mw-guide-key-note')!.textContent = (target ? `用于 ${target}。` : '') + (s.loginAuth ? '不填就用你在该站点的登录态。' : '');
-    this.gfield('apiKey').placeholder = s.loginAuth ? '可不填' : '必填';
+    const target = s.relay ? t('本站转发', 'the relay on this site') : s.baseUrl;
+    this.guide.querySelector('.mw-guide-key-note')!.textContent = (target ? t(`用于 ${target}。`, `For ${target}. `) : '') + (s.loginAuth ? t('不填就用你在该站点的登录态。', 'Leave empty to use your login on that site.') : '');
+    this.gfield('apiKey').placeholder = s.loginAuth ? t('可不填', 'Optional') : t('必填', 'Required');
     for (const name of ['baseUrl', 'apiKey', 'model'] as const) this.gfield(name).value = s[name];
     for (const name of this.o.locked?.fields ?? []) { const el = this.gfield(name); if (el) el.disabled = true; }
     if (s.remember) this.gfield('remember').checked = true;

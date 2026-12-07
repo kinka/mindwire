@@ -3,12 +3,16 @@
 // 只认工单 Demo（tickets__tickets / tickets__view）；用户写英文就回英文。
 import type { StreamFn } from '@earendil-works/pi-agent-core';
 import { createAssistantMessageEventStream, type AssistantMessage, type Context } from '@earendil-works/pi-ai';
+import { lang } from '../src/core/i18n.ts';
 
 type Call = { name: string; arguments: { action: string; params?: Record<string, unknown> } };
 type Reply = { text?: string; call?: Call };
 type Row = { id: string; title: string; priority?: string; status?: string; assignee?: string };
 
 const THINK_MS = 700;
+
+/** 界面上的按钮名：按界面语言，不按回复语言（用户用英文提问但界面是中文时，要说中文按钮名）。 */
+const ui = (zh: string, en: string) => (lang() === 'zh' ? `「${zh}」` : en);
 
 const firstText = (content: unknown): string => typeof content === 'string' ? content
   : Array.isArray(content) ? String(content.find((c: any) => c?.type === 'text')?.text ?? '') : '';
@@ -43,7 +47,7 @@ export function plan(context: Context): Reply {
     if (action === 'list') {
       const rows = (Array.isArray(data) ? data : []) as Row[];
       if (!rows.length) return { text: t('没有符合条件的工单。', 'No tickets match.') };
-      const lines = rows.map((r) => `- **${r.id}** ${r.title}（${[r.priority, r.assignee].filter(Boolean).join(' · ')}）`);
+      const lines = rows.map((r) => { const meta = [r.priority, r.assignee].filter(Boolean).join(' · '); return `- **${r.id}** ${r.title}${en ? ` (${meta})` : `（${meta}）`}`; });
       return { text: t(`共 ${rows.length} 张：\n\n${lines.join('\n')}\n\n要新建一张，可以说「建一张标题为『检查导出』的 P2 工单」。`, `${rows.length} ticket(s):\n\n${lines.join('\n')}\n\nTry: create a P2 ticket titled "Check export".`) };
     }
     if (action === 'create' && data?.id) {
@@ -56,7 +60,7 @@ export function plan(context: Context): Reply {
     return { text: t('好了。', 'Done.') };
   }
 
-  if (!tickets) return { text: t('演示模式只能操作工单 Demo：在左侧点「嵌入到本页」，或打开 demo/ 页面右下角的 ✦。', 'Demo mode only drives the tickets demo: click 嵌入到本页 (embed) on the left, or open the ✦ on the demo/ page.') };
+  if (!tickets) return { text: t('演示模式只能操作工单 Demo：在左侧点「嵌入到本页」，或打开 demo/ 页面右下角的 ✦。', `Demo mode only drives the tickets demo: click ${ui('嵌入到本页', 'Embed here')} on the left, or open the ✦ on the demo/ page.`) };
   const id = /T-\d+/i.exec(said)?.[0]?.toUpperCase();
   if (/新建|建一张|创建|\bcreate\b|\bnew ticket\b|\badd\b/i.test(said)) {
     const title = titleOf(said) ?? t('检查导出', 'Check export');
@@ -70,7 +74,7 @@ export function plan(context: Context): Reply {
   return {
     text: t(
       '现在是演示模式（预设脚本，不连模型）。可以试试：\n\n- 有哪些未关闭的工单？\n- 建一张标题为『检查导出』的 P2 工单\n- 关闭 T-102\n- 看看统计页\n\n想用真实模型，在右上角「模型设置」填自己的 Key。',
-      'This is demo mode (scripted, no model). Try:\n\n- Which tickets are open?\n- Create a P2 ticket titled "Check export"\n- Close T-102\n- Show the stats\n\nTo use a real model, put your own key in 模型设置 (model settings) at the top right.'),
+      `This is demo mode (scripted, no model). Try:\n\n- Which tickets are open?\n- Create a P2 ticket titled "Check export"\n- Close T-102\n- Show the stats\n\nTo use a real model, put your own key in ${ui('模型设置', 'Model settings')} at the top right.`),
   };
 }
 

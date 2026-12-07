@@ -11,5 +11,7 @@ export class LengthGuard {
   }
 }
 
-export const LENGTH_NOTICE = '本次响应达到输出上限，答复可能不完整；此响应中的工具调用未执行。可整理上下文或缩小任务后重试。';
-export const LENGTH_STOP = '连续两次达到输出上限，已停止自动重试，避免重复消耗。建议先整理上下文，再发送未完成的任务。';
+import { t } from '../core/i18n.ts';
+
+export const LENGTH_NOTICE = t('本次响应达到输出上限，答复可能不完整；此响应中的工具调用未执行。可整理上下文或缩小任务后重试。', 'This response hit the output limit and may be incomplete; tool calls in it were not run. Compact the context or narrow the task and try again.');
+export const LENGTH_STOP = t('连续两次达到输出上限，已停止自动重试，避免重复消耗。建议先整理上下文，再发送未完成的任务。', 'Hit the output limit twice in a row, so automatic retries stopped to avoid wasted spend. Compact the context, then send the unfinished task.');

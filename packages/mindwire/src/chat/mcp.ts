@@ -3,12 +3,13 @@
 import type { Settings } from '../agent/model.ts';
 import { urlProblem, type McpApproval, type McpHub, type McpServer, type McpStore } from '../agent/mcp.ts';
 import { h } from './dom.ts';
+import { t } from '../core/i18n.ts';
 import type { SettingsSection } from './settings.ts';
 
 const APPROVALS: [McpApproval, string][] = [
-  ['writes', '只读工具直接调用，其余先确认'],
-  ['all', '每次调用都先确认'],
-  ['none', '都不确认（只用于可信服务器）'],
+  ['writes', t('只读工具直接调用，其余先确认', 'Read-only tools run directly; others ask first')],
+  ['all', t('每次调用都先确认', 'Ask before every call')],
+  ['none', t('都不确认（只用于可信服务器）', 'Never ask (trusted servers only)')],
 ];
 
 const newId = () => 'mcp-' + Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -17,16 +18,16 @@ export function mcpSection<S extends Settings>(options: { store: McpStore; hub: 
   const { store, hub } = options;
   const list = h('div', { class: 'mw-mcp-list' });
   const remember = h('input', { type: 'checkbox' });
-  const add = h('button', { type: 'button', class: 'mw-btn mw-small', textContent: '添加服务器' });
+  const add = h('button', { type: 'button', class: 'mw-btn mw-small', textContent: t('添加服务器', 'Add server') });
   const locked = !!store.locked;
   add.hidden = locked;
   const node = h('fieldset', { class: 'mw-mcp' },
-    h('legend', { textContent: options.title ?? 'MCP 服务器' }),
+    h('legend', { textContent: options.title ?? t('MCP 服务器', 'MCP servers') }),
     h('p', { class: 'mw-hint', textContent: locked
-      ? '本部署统一管理 MCP 服务器：只能用下面列出的，地址和调用确认方式由部署方设定；你可以填自己的令牌、选择是否启用。'
-      : '浏览器直接连接（Streamable HTTP），服务器须允许本站跨域。启用后，服务器上的工具会出现在下一轮对话里。' }),
+      ? t('本部署统一管理 MCP 服务器：只能用下面列出的，地址和调用确认方式由部署方设定；你可以填自己的令牌、选择是否启用。', 'This deployment manages MCP servers: only those listed below are available, with URL and approval mode set by the deployment. You can add your own token and turn each on or off.')
+      : t('浏览器直接连接（Streamable HTTP），服务器须允许本站跨域。启用后，服务器上的工具会出现在下一轮对话里。', 'The browser connects directly (Streamable HTTP), so the server must allow this site cross-origin. Once enabled, its tools appear from the next turn.') }),
     list,
-    h('div', { class: 'mw-row' }, add, h('label', { class: 'mw-check' }, remember, ' 记住请求头（含令牌；否则关闭标签页即清除）')));
+    h('div', { class: 'mw-row' }, add, h('label', { class: 'mw-check' }, remember, t(' 记住请求头（含令牌；否则关闭标签页即清除）', ' Remember headers, including tokens (otherwise cleared when the tab closes)'))));
   let shown = '';
 
   const rows = () => [...list.querySelectorAll<HTMLElement>('.mw-mcp-server')];
@@ -43,39 +44,39 @@ export function mcpSection<S extends Settings>(options: { store: McpStore; hub: 
   const check = (row: HTMLElement) => {
     const url = field(row, 'mcpUrl').value.trim();
     const status = row.querySelector<HTMLElement>('.mw-mcp-status')!;
-    if (!status.dataset.tested) { status.textContent = url ? urlProblem(url) : '请填写地址'; status.classList.remove('ok'); }
+    if (!status.dataset.tested) { status.textContent = url ? urlProblem(url) : t('请填写地址', 'Enter a URL'); status.classList.remove('ok'); }
   };
 
   const row = (s: McpServer) => {
-    const test = h('button', { type: 'button', class: 'mw-btn mw-small', textContent: '测试连接' });
-    const remove = h('button', { type: 'button', class: 'mw-btn mw-small mw-quiet', textContent: '删除', hidden: locked });
+    const test = h('button', { type: 'button', class: 'mw-btn mw-small', textContent: t('测试连接', 'Test') });
+    const remove = h('button', { type: 'button', class: 'mw-btn mw-small mw-quiet', textContent: t('删除', 'Remove'), hidden: locked });
     const status = h('p', { class: 'mw-msg mw-mcp-status', role: 'status' });
     const el = h('div', { class: 'mw-mcp-server', 'data-id': s.id },
       h('div', { class: 'mw-row' },
-        h('label', { class: 'mw-check' }, h('input', { type: 'checkbox', name: 'mcpEnabled', checked: s.enabled }), ' 启用'),
-        h('input', { name: 'mcpName', value: s.name, placeholder: '名称，例如 docs', autocomplete: 'off', 'aria-label': 'MCP 服务器名称', readOnly: locked }),
+        h('label', { class: 'mw-check' }, h('input', { type: 'checkbox', name: 'mcpEnabled', checked: s.enabled }), t(' 启用', ' Enabled')),
+        h('input', { name: 'mcpName', value: s.name, placeholder: t('名称，例如 docs', 'Name, e.g. docs'), autocomplete: 'off', 'aria-label': t('MCP 服务器名称', 'MCP server name'), readOnly: locked }),
         remove),
-      h('label', {}, h('span', { textContent: '地址' }), h('input', { name: 'mcpUrl', value: s.url, placeholder: 'https://mcp.example.com/mcp', autocomplete: 'off', spellcheck: false, readOnly: locked })),
-      h('label', {}, h('span', { textContent: '请求头（每行 Name: value）' }),
+      h('label', {}, h('span', { textContent: t('地址', 'URL') }), h('input', { name: 'mcpUrl', value: s.url, placeholder: 'https://mcp.example.com/mcp', autocomplete: 'off', spellcheck: false, readOnly: locked })),
+      h('label', {}, h('span', { textContent: t('请求头（每行 Name: value）', 'Headers (one Name: value per line)') }),
         h('textarea', { name: 'mcpHeaders', class: 'mw-secret', rows: 2, value: s.headers, placeholder: 'Authorization: Bearer …', spellcheck: false, autocomplete: 'off', 'data-1p-ignore': '', 'data-lpignore': 'true' })),
-      h('label', {}, h('span', { textContent: '调用确认' }),
+      h('label', {}, h('span', { textContent: t('调用确认', 'Approval') }),
         h('select', { name: 'mcpApproval', disabled: locked }, ...APPROVALS.map(([value, text]) => h('option', { value, textContent: text, selected: value === s.approval })))),
       h('div', { class: 'mw-row' }, test, status));
     el.addEventListener('input', () => { delete status.dataset.tested; });
     remove.onclick = () => {
-      const name = field(el, 'mcpName').value.trim() || '这台服务器';
-      if (!confirm(`删除 MCP 服务器「${name}」？它的请求头也会一起删除。`)) return;
+      const name = field(el, 'mcpName').value.trim() || t('这台服务器', 'this server');
+      if (!confirm(t(`删除 MCP 服务器「${name}」？它的请求头也会一起删除。`, `Remove MCP server "${name}"? Its headers are removed too.`))) return;
       el.remove(); save();
     };
     test.onclick = async () => {
       save();
       const server = read().find((x) => x.id === s.id)!;
-      test.disabled = true; status.dataset.tested = '1'; status.textContent = '正在连接…'; status.classList.add('ok');
+      test.disabled = true; status.dataset.tested = '1'; status.textContent = t('正在连接…', 'Connecting…'); status.classList.add('ok');
       try {
         const tools = await hub.list(server, { fresh: true });
         const names = tools.map((t) => t.name);
-        status.textContent = `已连接，${tools.length} 个工具` + (names.length ? `：${names.slice(0, 8).join('、')}${names.length > 8 ? ' 等' : ''}` : '') + (server.enabled ? '' : '。勾选「启用」后才会交给智能体');
-      } catch (error) { status.textContent = `连接失败：${(error as Error).message}`; status.classList.remove('ok'); }
+        status.textContent = t(`已连接，${tools.length} 个工具`, `Connected, ${tools.length} tools`) + (names.length ? t(`：${names.slice(0, 8).join('、')}${names.length > 8 ? ' 等' : ''}`, `: ${names.slice(0, 8).join(', ')}${names.length > 8 ? ', …' : ''}`) : '') + (server.enabled ? '' : t('。勾选「启用」后才会交给智能体', '. Tick Enabled to give them to the agent'));
+      } catch (error) { status.textContent = t(`连接失败：${(error as Error).message}`, `Connection failed: ${(error as Error).message}`); status.classList.remove('ok'); }
       finally { test.disabled = false; }
     };
     check(el);
@@ -85,7 +86,7 @@ export function mcpSection<S extends Settings>(options: { store: McpStore; hub: 
   const render = () => {
     const servers = store.load();
     shown = JSON.stringify(servers);
-    list.replaceChildren(...(servers.length ? servers.map(row) : [h('p', { class: 'mw-hint mw-mcp-empty', textContent: locked ? '本部署没有开放 MCP 服务器。' : '还没有服务器。' })]));
+    list.replaceChildren(...(servers.length ? servers.map(row) : [h('p', { class: 'mw-hint mw-mcp-empty', textContent: locked ? t('本部署没有开放 MCP 服务器。', 'This deployment offers no MCP servers.') : t('还没有服务器。', 'No servers yet.') })]));
     remember.checked = store.remember();
   };
 

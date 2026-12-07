@@ -2,7 +2,7 @@
 // 调一次 MindWire.init 就完成接入：协议、悬浮按钮、面板、跳转续跑、审批卡都由 SDK 负责。
 // 这里只有 import type，打出来的 biz.js 里不含任何 MindWire 代码。
 import type { ActionResult, ConfirmOutcome, InitOptions, MindWirePage, SkillDefinition } from '../../src/page/index.ts';
-import { load, save, setFilter, snapshot, summary, view, type Filter, type Ticket } from './tickets.ts';
+import { load, save, setFilter, snapshot, summary, tx, view, type Filter, type Ticket } from './tickets.ts';
 
 // 允许哪些智能体连本页：MindWire 自己（面板）之外，本地还放行别的应用的智能体面板（见 examples/tickets/serve.ts 的 EXTRA_ORIGINS）。
 // 由服务端生成的 config.js 给出：examples/tickets/serve.ts，或 mindwire-serve 挂载的演示目录
@@ -12,7 +12,7 @@ const notSubmitted = (outcome: Exclude<ConfirmOutcome, 'confirmed'>) => MindWire
 
 const skills: SkillDefinition[] = [{
   id: 'tickets',
-  name: '工单',
+  name: tx('工单', 'Tickets'),
   description: '查询、新建、关闭工单。用户说「工单/缺陷/bug/问题单/谁在处理」时用。',
   domains: ['ops'],
   actions: {
@@ -26,18 +26,18 @@ const skills: SkillDefinition[] = [{
       description: '读取一张工单的全部字段',
       sideEffect: 'none',
       paramsSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string', description: '如 T-101' } } },
-      handler: (p) => { const t = load().find((x) => x.id === p.id); return t ? { ok: true, data: t } : { ok: false, error: `没有工单 ${p.id}` }; },
+      handler: (p) => { const t = load().find((x) => x.id === p.id); return t ? { ok: true, data: t } : { ok: false, error: tx(`没有工单 ${p.id}`, `No ticket ${p.id}`) }; },
     },
     create: {
       description: '新建一张工单',
       sideEffect: 'write',
       paramsSchema: { type: 'object', required: ['title', 'priority'], properties: { title: { type: 'string' }, priority: { type: 'string', description: 'P0 | P1 | P2' }, assignee: { type: 'string' } } },
-      confirm: (p) => ({ title: '新建工单', fields: [{ label: '标题', value: String(p.title) }, { label: '优先级', value: String(p.priority) }, { label: '处理人', value: String(p.assignee || '未指派') }], confirmText: '新建' }),
+      confirm: (p) => ({ title: tx('新建工单', 'New ticket'), fields: [{ label: tx('标题', 'Title'), value: String(p.title) }, { label: tx('优先级', 'Priority'), value: String(p.priority) }, { label: tx('处理人', 'Assignee'), value: String(p.assignee || tx('未指派', 'Unassigned')) }], confirmText: tx('新建', 'Create') }),
       handler: (p) => {
-        if (!['P0', 'P1', 'P2'].includes(String(p.priority))) return { ok: false, error: 'priority 只能是 P0 / P1 / P2' };
+        if (!['P0', 'P1', 'P2'].includes(String(p.priority))) return { ok: false, error: tx('priority 只能是 P0 / P1 / P2', 'priority must be P0 / P1 / P2') };
         const list = load();
         const id = `T-${Math.max(100, ...list.map((t) => Number(t.id.slice(2)))) + 1}`;
-        const ticket: Ticket = { id, title: String(p.title).slice(0, 80), priority: p.priority as Ticket['priority'], status: 'open', assignee: String(p.assignee || '未指派'), createdAt: new Date().toISOString().slice(0, 10) };
+        const ticket: Ticket = { id, title: String(p.title).slice(0, 80), priority: p.priority as Ticket['priority'], status: 'open', assignee: String(p.assignee || tx('未指派', 'Unassigned')), createdAt: new Date().toISOString().slice(0, 10) };
         save([...list, ticket]);
         return { ok: true, data: summary(ticket) };
       },
@@ -51,9 +51,9 @@ const skills: SkillDefinition[] = [{
       async handler(p, ctx) {
         const list = load();
         const t = list.find((x) => x.id === p.id);
-        if (!t) return { ok: false, error: `没有工单 ${p.id}` };
+        if (!t) return { ok: false, error: tx(`没有工单 ${p.id}`, `No ticket ${p.id}`) };
         if (t.status === 'closed') return { ok: true, data: { ...summary(t), already: true } };
-        const outcome = await ctx.confirm({ title: `关闭工单 ${t.id}`, summary: t.title, fields: [{ label: '处理人', value: t.assignee }, { label: '说明', value: String(p.note || '（无）') }], confirmText: '关闭' });
+        const outcome = await ctx.confirm({ title: tx(`关闭工单 ${t.id}`, `Close ticket ${t.id}`), summary: t.title, fields: [{ label: tx('处理人', 'Assignee'), value: t.assignee }, { label: tx('说明', 'Note'), value: String(p.note || tx('（无）', '(none)')) }], confirmText: tx('关闭', 'Close') });
         if (outcome !== 'confirmed') return notSubmitted(outcome);
         t.status = 'closed'; if (p.note) t.note = String(p.note);
         save(list);
@@ -63,7 +63,7 @@ const skills: SkillDefinition[] = [{
   },
 }, {
   id: 'view',
-  name: '页面视图',
+  name: tx('页面视图', 'Page view'),
   description: '工单台页面本身：读取用户正在看的内容（含统计页数字）、切换筛选、高亮某张工单、跳到统计页。',
   domains: ['ops'],
   actions: {
@@ -77,8 +77,8 @@ const skills: SkillDefinition[] = [{
       sideEffect: 'ui',
       paramsSchema: { type: 'object', required: ['status'], properties: { status: { type: 'string', description: 'all | open | closed' } } },
       handler: (p) => {
-        if (view !== 'list') return { ok: false, error: '当前在统计页，先用 goto 跳到 list' };
-        if (!['all', 'open', 'closed'].includes(String(p.status))) return { ok: false, error: 'status 只能是 all / open / closed' };
+        if (view !== 'list') return { ok: false, error: tx('当前在统计页，先用 goto 跳到 list', 'On the stats view; use goto to switch to list first') };
+        if (!['all', 'open', 'closed'].includes(String(p.status))) return { ok: false, error: tx('status 只能是 all / open / closed', 'status must be all / open / closed') };
         setFilter(p.status as Filter); return { ok: true, data: { filter: p.status } };
       },
     },
@@ -88,7 +88,7 @@ const skills: SkillDefinition[] = [{
       paramsSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
       handler: (p) => {
         const row = document.getElementById(String(p.id));
-        if (!row) return { ok: false, error: `列表里看不到 ${p.id}（可能被筛选掉，或不在列表页）` };
+        if (!row) return { ok: false, error: tx(`列表里看不到 ${p.id}（可能被筛选掉，或不在列表页）`, `${p.id} is not visible in the list (filtered out, or not on the list view)`) };
         row.scrollIntoView({ block: 'center' }); row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash');
         return { ok: true, data: { highlighted: p.id } };
       },
@@ -110,14 +110,14 @@ const skills: SkillDefinition[] = [{
 const mw = MindWire.init({
   bizId: 'tickets',
   pageKind: view,
-  displayName: '工单台',
+  displayName: tx('工单台', 'Tickets'),
   allowOrigins: BIZ_CONFIG.agentOrigins,
-  domains: [{ id: 'ops', label: '运维', oneLiner: '工单与处理进度' }],
+  domains: [{ id: 'ops', label: tx('运维', 'Ops'), oneLiner: tx('工单与处理进度', 'Tickets and their progress') }],
   skills,
   log: (line) => { const el = document.getElementById('wire-log'); if (el) el.textContent = `${new Date().toLocaleTimeString()} ${line}\n` + el.textContent!.slice(0, 2000); },
 });
 document.getElementById('instance')!.textContent = mw.info.instance.slice(0, 8);
 const toggle = document.getElementById('toggle-agent') as HTMLButtonElement;
-toggle.textContent = '智能体（MindWire 浮层）';
+toggle.textContent = tx('智能体（MindWire 浮层）', 'Agent (MindWire panel)');
 toggle.onclick = () => mw.toggle();
 (window as any).demo = { mw }; // 端到端测试用

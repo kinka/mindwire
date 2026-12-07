@@ -15,6 +15,7 @@ import type { Session, SessionSummary } from '../agent/store.ts';
 import { tokenDecls, type Scene, type Theme } from '../core/theme.ts';
 import type { ConfirmSpec } from '../core/wire.ts';
 import { MARK_SVG } from '../core/brand.ts';
+import { t } from '../core/i18n.ts';
 import { h } from './dom.ts';
 import { floating, type FloatOptions } from './float.ts';
 import { ICONS, type IconName } from './icons.ts';
@@ -81,15 +82,15 @@ export type ChatPanelOptions<S extends Settings> = {
   autoResume?(loaded: Loaded): Promise<boolean>;
 };
 
-const DEFAULT_LABELS: Record<string, string> = { offer_next: '提议下一步', page_list: '查看在线页面', page_call: '调用页面技能' };
+const DEFAULT_LABELS: Record<string, string> = { offer_next: t('提议下一步', 'Suggesting next steps'), page_list: t('查看在线页面', 'Listing open pages'), page_call: t('调用页面技能', 'Calling a page skill') };
 const clip = (s: string, n = 4000) => s.length > n ? s.slice(0, n) + `\n… (${s.length - n} more characters)` : s;
 const resultText = (result: any) => (result?.content ?? []).map((c: any) => c.type === 'text' ? c.text : c.type === 'image' ? '[image]' : '').join('\n');
 const imagesOf = (content: unknown): string[] => Array.isArray(content)
   ? content.filter((c) => c?.type === 'image' && typeof c.data === 'string').map((c) => `data:${c.thumb || c.reference ? 'image/jpeg' : c.mimeType};base64,${c.thumb ?? c.data}`)
   : [];
-const clock = (t: number) => {
-  const d = new Date(t), now = new Date(), hm = d.toTimeString().slice(0, 5);
-  return d.toDateString() === now.toDateString() ? hm : `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`;
+const clock = (time: number) => {
+  const d = new Date(time), now = new Date(), hm = d.toTimeString().slice(0, 5);
+  return d.toDateString() === now.toDateString() ? hm : t(`${d.getMonth() + 1}月${d.getDate()}日 ${hm}`, `${d.toLocaleDateString('en', { month: 'short', day: 'numeric' })} ${hm}`);
 };
 
 export class ChatPanel<S extends Settings = Settings> {
@@ -142,13 +143,13 @@ export class ChatPanel<S extends Settings = Settings> {
     // ---------- 骨架 ----------
     // 提示用 data-tip（样式化的气泡，见 style.ts），第一行同时作无障碍名称
     const icon = (name: IconName, tip: string) => h('button', { type: 'button', class: 'mw-icon', innerHTML: ICONS[name], 'data-tip': tip, 'aria-label': tip.split('\n')[0] });
-    this.historyToggle = icon('history', '历史对话'); this.historyToggle.setAttribute('aria-expanded', 'false');
-    this.compact$ = icon('compact', '整理上下文\n调用当前模型整理摘要，另存为新会话，原会话保留');
-    const fresh = icon('compose', '新对话');
-    const gear = icon('settings', '模型设置');
+    this.historyToggle = icon('history', t('历史对话', 'History')); this.historyToggle.setAttribute('aria-expanded', 'false');
+    this.compact$ = icon('compact', t('整理上下文\n调用当前模型整理摘要，另存为新会话，原会话保留', 'Compact context\nSummarize with the current model into a new conversation; the original is kept'));
+    const fresh = icon('compose', t('新对话', 'New conversation'));
+    const gear = icon('settings', t('模型设置', 'Model settings'));
     const actions = h('span', { class: 'mw-actions-slot' });
-    const dock = float ? icon('dockRight', '停靠') : null;
-    const close = float ? icon('minimize', '收起') : null;
+    const dock = float ? icon('dockRight', t('停靠', 'Dock')) : null;
+    const close = float ? icon('minimize', t('收起', 'Minimize')) : null;
     this.sync = h('p', { class: 'mw-sync' });
     const brand = options.brand === false ? [] : [h('span', { class: 'mw-mark', innerHTML: MARK_SVG })];
     const head = h('div', { class: 'mw-head' },
@@ -157,10 +158,10 @@ export class ChatPanel<S extends Settings = Settings> {
       h('div', { class: 'mw-head-actions' }, actions, this.historyToggle, this.compact$, fresh, gear, ...(dock ? [dock] : []), ...(close ? [close] : [])));
 
     this.historyList = h('ul');
-    const historyNew = h('button', { type: 'button', class: 'mw-btn mw-small', textContent: '新对话' });
-    const clearAll = options.clearHistory ? h('button', { type: 'button', class: 'mw-btn mw-small mw-quiet', textContent: '清空全部' }) : null;
+    const historyNew = h('button', { type: 'button', class: 'mw-btn mw-small', textContent: t('新对话', 'New') });
+    const clearAll = options.clearHistory ? h('button', { type: 'button', class: 'mw-btn mw-small mw-quiet', textContent: t('清空全部', 'Clear all') }) : null;
     this.history = h('div', { class: 'mw-history', hidden: true },
-      h('div', { class: 'mw-row' }, h('span', { class: 'mw-label', textContent: options.historyNote ?? '历史对话' }), ...(clearAll ? [clearAll] : []), historyNew),
+      h('div', { class: 'mw-row' }, h('span', { class: 'mw-label', textContent: options.historyNote ?? t('历史对话', 'History') }), ...(clearAll ? [clearAll] : []), historyNew),
       this.historyList);
 
     this.settingsUI = new SettingsUI<S>({ ...options.settings, onApply: (s) => { options.settings.onApply?.(s); this.paintMeter(); } });
@@ -168,7 +169,7 @@ export class ChatPanel<S extends Settings = Settings> {
     const top = h('div', { class: 'mw-top' });
     this.log = h('div', { class: 'mw-log', 'aria-live': 'polite' });
     const resumeNote = h('span');
-    const resumeButton = h('button', { type: 'button', class: 'mw-btn mw-primary mw-small', textContent: '继续' });
+    const resumeButton = h('button', { type: 'button', class: 'mw-btn mw-primary mw-small', textContent: t('继续', 'Continue') });
     this.resume = { bar: h('div', { class: 'mw-resume', hidden: true }, resumeNote, resumeButton), note: resumeNote, button: resumeButton };
     const bar = h('div', { class: 'mw-bar' });
 
@@ -177,30 +178,30 @@ export class ChatPanel<S extends Settings = Settings> {
     this.input = h('textarea', { rows: 3, placeholder: this.placeholder(false) });
     const tools = h('span', { class: 'mw-tools' });
     this.status = h('span', { class: 'mw-status' });
-    this.stop$ = h('button', { type: 'button', class: 'mw-btn', textContent: '停止', hidden: true });
-    this.send$ = h('button', { type: 'submit', class: 'mw-btn mw-primary', textContent: '发送' });
-    this.jump = h('button', { type: 'button', class: 'mw-jump', title: '回到最新', hidden: true }, h('span', { class: 'mw-dots' }, h('i'), h('i'), h('i')), h('span'));
-    this.scenes$ = h('div', { class: 'mw-scenes', role: 'toolbar', 'aria-label': '常用场景' });
+    this.stop$ = h('button', { type: 'button', class: 'mw-btn', textContent: t('停止', 'Stop'), hidden: true });
+    this.send$ = h('button', { type: 'submit', class: 'mw-btn mw-primary', textContent: t('发送', 'Send') });
+    this.jump = h('button', { type: 'button', class: 'mw-jump', title: t('回到最新', 'Jump to latest'), hidden: true }, h('span', { class: 'mw-dots' }, h('i'), h('i'), h('i')), h('span'));
+    this.scenes$ = h('div', { class: 'mw-scenes', role: 'toolbar', 'aria-label': t('常用场景', 'Suggestions') });
     const compose = h('form', { class: 'mw-compose' }, this.jump, this.scenes$, composeTop, this.meter$, this.input,
       h('div', { class: 'mw-row' }, tools, this.status, this.stop$, this.send$));
     this.pending = h('div', { class: 'mw-pending', role: 'status' }, h('span', { class: 'mw-dots' }, h('i'), h('i'), h('i')), h('span'));
 
     this.root = h(float ? 'aside' : 'section', { class: 'mw-panel' + (float ? '' : ' mw-fill') + (options.colorScheme === 'light' ? '' : ' mw-auto') },
       head, this.history, this.settingsUI.guide, this.settingsUI.form, top, this.log, this.resume.bar, bar, compose);
-    this.root.setAttribute('aria-label', options.title ?? '智能体');
+    this.root.setAttribute('aria-label', options.title ?? t('智能体', 'Agent'));
     this.slots = { actions, top, bar, composeTop, tools };
     (options.container ?? document.body).append(this.root);
 
     // ---------- 悬浮 / 停靠 ----------
     if (float) {
-      this.launcher = h('button', { type: 'button', class: 'mw-launcher' + (options.colorScheme === 'light' ? '' : ' mw-auto'), title: '打开' },
-        ...(float.launcher ? [float.launcher] : [h('span', { class: 'mw-mark', innerHTML: MARK_SVG }), '智能体']));
+      this.launcher = h('button', { type: 'button', class: 'mw-launcher' + (options.colorScheme === 'light' ? '' : ' mw-auto'), title: t('打开', 'Open') },
+        ...(float.launcher ? [float.launcher] : [h('span', { class: 'mw-mark', innerHTML: MARK_SVG }), t('智能体', 'Agent')]));
       document.body.append(this.launcher);
       this.view = floating(this.root, head, ({ open, docked, x, w }) => {
         this.launcher!.hidden = open;
         const side = x + w / 2 < innerWidth / 2 ? 'left' : 'right';
         dock!.innerHTML = ICONS[docked ? 'float' : side === 'left' ? 'dockLeft' : 'dockRight'];
-        const tip = docked ? '改为悬浮\n也可以直接拖动标题栏' : `停靠到${side === 'left' ? '左' : '右'}侧\n也可以把面板拖到屏幕边缘`;
+        const tip = docked ? t('改为悬浮\n也可以直接拖动标题栏', 'Undock\nOr just drag the title bar') : t(`停靠到${side === 'left' ? '左' : '右'}侧\n也可以把面板拖到屏幕边缘`, `Dock to the ${side}\nOr drag the panel to the screen edge`);
         dock!.dataset.tip = tip; dock!.setAttribute('aria-label', tip.split('\n')[0]!);
         float.onOpen?.(open);
       }, float);
@@ -213,16 +214,16 @@ export class ChatPanel<S extends Settings = Settings> {
     this.historyToggle.onclick = () => this.toggleHistory();
     historyNew.onclick = fresh.onclick = () => void this.fresh();
     if (clearAll) clearAll.onclick = async () => {
-      if (this.guard() || !await this.ask('清空本浏览器里保存的全部会话？无法恢复。')) return;
+      if (this.guard() || !await this.ask(t('清空本浏览器里保存的全部会话？无法恢复。', 'Delete all conversations saved in this browser? This cannot be undone.'))) return;
       try { await options.clearHistory!(); this.runtime.fresh(); this.toggleHistory(false); }
-      catch (e) { this.notice(`清空失败：${(e as Error).message}`, true); }
+      catch (e) { this.notice(t(`清空失败：${(e as Error).message}`, `Could not clear: ${(e as Error).message}`), true); }
     };
     gear.onclick = () => this.settingsUI.toggle();
     this.compact$.onclick = () => void this.compact();
     this.stop$.onclick = () => { this.stopping = true; this.runtime.abort(); };
     resumeButton.onclick = () => {
       if (this.guard() || !this.ready()) return;
-      this.resume.bar.hidden = true; this.wait('正在继续'); void this.runtime.continue();
+      this.resume.bar.hidden = true; this.wait(t('正在继续', 'Continuing')); void this.runtime.continue();
     };
     compose.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -312,7 +313,7 @@ export class ChatPanel<S extends Settings = Settings> {
   /** 正在运行、整理或载入：提示一句并返回 true。 */
   guard(): boolean {
     if (!this.loading && !this.runtime.busy) return false;
-    this.notice(this.runtime.compactingNow || this.loading ? '正在整理或载入对话，请稍候。' : '智能体正在运行，请先停止或等待本轮结束。', true);
+    this.notice(this.runtime.compactingNow || this.loading ? t('正在整理或载入对话，请稍候。', 'Compacting or loading the conversation, one moment.') : t('智能体正在运行，请先停止或等待本轮结束。', 'The agent is running. Stop it or wait for this turn to finish.'), true);
     return true;
   }
 
@@ -326,9 +327,9 @@ export class ChatPanel<S extends Settings = Settings> {
 
   /** 发一条消息：空闲时开一轮，运行中作为补充插进下一步。返回是否发出（发出了调用方清空输入框）。 */
   async send(text: string): Promise<boolean> {
-    if (this.loading || this.runtime.compactingNow) { this.notice('正在整理或载入对话，请稍候。', true); return false; }
+    if (this.loading || this.runtime.compactingNow) { this.notice(t('正在整理或载入对话，请稍候。', 'Compacting or loading the conversation, one moment.'), true); return false; }
     if (!this.ready()) return false;
-    if (this.runtime.busy && !this.runtime.streaming) { this.notice('智能体正在准备这一轮，请稍候再补充。', true); return false; }
+    if (this.runtime.busy && !this.runtime.streaming) { this.notice(t('智能体正在准备这一轮，请稍候再补充。', 'The agent is preparing this turn; add more in a moment.'), true); return false; }
     const built = await this.o.beforeSend?.(text);
     if (built === false) return false;
     const message = built ?? { role: 'user', content: [{ type: 'text', text }], timestamp: Date.now() } as AgentMessage;
@@ -337,10 +338,10 @@ export class ChatPanel<S extends Settings = Settings> {
       this.userBubble(message); if (this.waitLabel) this.wait(this.waitLabel); this.scroll(true);
       return true;
     }
-    if (this.runtime.busy) { this.notice('智能体正在运行，请稍候。', true); return false; }
+    if (this.runtime.busy) { this.notice(t('智能体正在运行，请稍候。', 'The agent is running, one moment.'), true); return false; }
     this.log.querySelector('.mw-empty')?.remove(); this.retire('.mw-offers');
-    this.userBubble(message); this.wait('等待模型响应'); this.scroll(true);
-    void this.runtime.send(message).catch((e) => this.notice(`运行出错：${(e as Error).message}`, true));
+    this.userBubble(message); this.wait(t('等待模型响应', 'Waiting for the model')); this.scroll(true);
+    void this.runtime.send(message).catch((e) => this.notice(t(`运行出错：${(e as Error).message}`, `Error: ${(e as Error).message}`), true));
     return true;
   }
 
@@ -350,23 +351,23 @@ export class ChatPanel<S extends Settings = Settings> {
       const found = await find();
       if (!found?.messages.length || this.runtime.messages.length || this.runtime.busy || this.loading) return;
       this.loaded(this.runtime.load(found), true);
-      if (this.resume.bar.hidden) this.setSync('已接上次的对话，可以直接继续。');
-    } catch (e) { this.setSync(`读取历史对话失败：${(e as Error).message}`, true); }
+      if (this.resume.bar.hidden) this.setSync(t('已接上次的对话，可以直接继续。', 'Picked up your last conversation; carry on.'));
+    } catch (e) { this.setSync(t(`读取历史对话失败：${(e as Error).message}`, `Could not read history: ${(e as Error).message}`), true); }
   }
 
   /** 审批卡：页面写操作（PageHub 的 confirm），也用于 MCP 工具调用（verb 换成「请求调用」）。 */
-  confirmCard(spec: ConfirmSpec, from: string, verb = '请求写操作'): Promise<boolean> {
+  confirmCard(spec: ConfirmSpec, from: string, verb = t('请求写操作', 'wants to write')): Promise<boolean> {
     return new Promise((resolve) => {
-      const yes = h('button', { type: 'button', class: 'mw-btn mw-primary mw-small', textContent: spec.confirmText || '确认执行' });
-      const no = h('button', { type: 'button', class: 'mw-btn mw-small', textContent: '拒绝' });
+      const yes = h('button', { type: 'button', class: 'mw-btn mw-primary mw-small', textContent: spec.confirmText || t('确认执行', 'Approve') });
+      const no = h('button', { type: 'button', class: 'mw-btn mw-small', textContent: t('拒绝', 'Reject') });
       const card = h('div', { class: 'mw-confirm' },
-        h('strong', { textContent: `${from} ${verb}：${spec.title}` }),
+        h('strong', { textContent: t(`${from} ${verb}：${spec.title}`, `${from} ${verb}: ${spec.title}`) }),
         ...(spec.summary ? [h('p', { textContent: spec.summary })] : []),
         ...(spec.fields?.length ? [h('dl', {}, ...spec.fields.flatMap((f) => [h('dt', { textContent: f.label }), h('dd', { textContent: f.value })]))] : []),
         h('div', { class: 'mw-row' }, yes, no));
       const done = (ok: boolean) => {
         yes.disabled = no.disabled = true; card.classList.add(ok ? 'approved' : 'rejected');
-        card.append(h('small', { textContent: ok ? '已确认' : '已拒绝' })); resolve(ok);
+        card.append(h('small', { textContent: ok ? t('已确认', 'Approved') : t('已拒绝', 'Rejected') })); resolve(ok);
       };
       yes.onclick = () => done(true); no.onclick = () => done(false);
       this.append(card); this.scroll(true); yes.focus();
@@ -376,19 +377,19 @@ export class ChatPanel<S extends Settings = Settings> {
   /** 整理上下文：摘要另存新会话并切过去，原会话保留。 */
   async compact(): Promise<boolean> {
     if (this.guard()) return false;
-    if (!this.runtime.messages.length) { this.notice('当前还没有需要整理的对话。', true); return false; }
+    if (!this.runtime.messages.length) { this.notice(t('当前还没有需要整理的对话。', 'Nothing to compact yet.'), true); return false; }
     if (!this.ready()) return false;
-    if (!await this.ask(this.o.compactConfirm ?? '调用当前模型整理上下文，并另存为新会话？原对话完整保留；整理成功后不会自动执行任务。')) return false;
+    if (!await this.ask(this.o.compactConfirm ?? t('调用当前模型整理上下文，并另存为新会话？原对话完整保留；整理成功后不会自动执行任务。', 'Summarize the context with the current model and save it as a new conversation? The original is kept in full; nothing runs automatically afterwards.'))) return false;
     this.stopping = false;
-    this.setBusy(true, '整理上下文');
+    this.setBusy(true, t('整理上下文', 'Compacting'));
     try {
       const { before, after } = await this.runtime.compact();
-      this.setSync(`已整理：约 ${tokens(before)} → ${tokens(after)}；原会话保留在历史中。`);
-      this.append(h('p', { class: 'mw-hint', textContent: this.o.compactHint ?? '摘要仅作为历史参考。请核对摘要后发送未完成的任务；尚未自动续跑。' }));
+      this.setSync(t(`已整理：约 ${tokens(before)} → ${tokens(after)}；原会话保留在历史中。`, `Compacted: about ${tokens(before)} → ${tokens(after)}; the original is in history.`));
+      this.append(h('p', { class: 'mw-hint', textContent: this.o.compactHint ?? t('摘要仅作为历史参考。请核对摘要后发送未完成的任务；尚未自动续跑。', 'The summary is for reference only. Check it, then send any unfinished task; nothing has been resumed.') }));
       this.toggleHistory(false);
       return true;
     } catch (e) {
-      this.notice(this.stopping || (e as Error).name === 'AbortError' ? '已取消整理，仍保留原会话。' : `整理失败，仍保留原会话：${(e as Error).message}`, true);
+      this.notice(this.stopping || (e as Error).name === 'AbortError' ? t('已取消整理，仍保留原会话。', 'Compaction cancelled; the original conversation is kept.') : t(`整理失败，仍保留原会话：${(e as Error).message}`, `Compaction failed; the original conversation is kept: ${(e as Error).message}`), true);
       return false;
     } finally {
       this.wait(null); this.setBusy(false); this.scroll();
@@ -409,11 +410,11 @@ export class ChatPanel<S extends Settings = Settings> {
     this.loading = true;
     try {
       const loaded = await this.runtime.open(id);
-      if (!loaded) throw new Error('找不到这段对话');
+      if (!loaded) throw new Error(t('找不到这段对话', 'Conversation not found'));
       this.loaded(loaded);
-      if (this.resume.bar.hidden) this.setSync('已载入历史对话，可以直接接着说。');
+      if (this.resume.bar.hidden) this.setSync(t('已载入历史对话，可以直接接着说。', 'Conversation loaded; carry on.'));
       this.toggleHistory(false);
-    } catch (e) { this.notice(`载入对话失败：${(e as Error).message}`, true); }
+    } catch (e) { this.notice(t(`载入对话失败：${(e as Error).message}`, `Could not load the conversation: ${(e as Error).message}`), true); }
     finally { this.loading = false; }
   }
 
@@ -426,10 +427,10 @@ export class ChatPanel<S extends Settings = Settings> {
   // ---------- 事件 ----------
 
   private onAgent(event: AgentEvent) {
-    const label = (name: string) => this.labels[name] ?? (name.includes('__') ? `调用 ${name.replace('__', ' · ')}` : `运行 ${name}`);
+    const label = (name: string) => this.labels[name] ?? (name.includes('__') ? t(`调用 ${name.replace('__', ' · ')}`, `Calling ${name.replace('__', ' · ')}`) : t(`运行 ${name}`, `Running ${name}`));
     switch (event.type) {
       case 'message_start':
-        if ((event.message as any).role === 'assistant') { this.bubble = null; this.thinking = null; this.wait('正在思考'); }
+        if ((event.message as any).role === 'assistant') { this.bubble = null; this.thinking = null; this.wait(t('正在思考', 'Thinking')); }
         break;
       case 'message_update':
       case 'message_end': {
@@ -437,25 +438,25 @@ export class ChatPanel<S extends Settings = Settings> {
         this.showAssistant(message, event.type === 'message_end');
         const last = message.content.at(-1);
         if (event.type === 'message_end') { this.wait(null); this.paintMeter(); }
-        else if (last?.type === 'toolCall') this.wait(`正在准备${label(last.name)}（${JSON.stringify(last.arguments ?? {}).length} 字）`);
+        else if (last?.type === 'toolCall') this.wait(t(`正在准备${label(last.name)}（${JSON.stringify(last.arguments ?? {}).length} 字）`, `Preparing: ${label(last.name)} (${JSON.stringify(last.arguments ?? {}).length} chars)`));
         else if (last?.type === 'text' && last.text) this.wait(null);
-        else this.wait('正在思考');
+        else this.wait(t('正在思考', 'Thinking'));
         this.scroll();
         break;
       }
       case 'tool_execution_start':
         this.running.add(event.toolCallId); this.startTool(event.toolCallId, event.toolName, event.args);
-        this.wait(`正在${label(event.toolName)}`); this.scroll();
+        this.wait(t(`正在${label(event.toolName)}`, label(event.toolName))); this.scroll();
         break;
       case 'tool_execution_update': {
         // 慢工具自己的进度，接在名字后面；计时从开始算
         const note = (event.partialResult as any)?.content?.[0]?.text;
-        if (this.running.size === 1 && typeof note === 'string' && note) this.wait(`正在${label(event.toolName)} · ${note.slice(0, 40)}`, true);
+        if (this.running.size === 1 && typeof note === 'string' && note) this.wait(t(`正在${label(event.toolName)} · ${note.slice(0, 40)}`, `${label(event.toolName)} · ${note.slice(0, 40)}`), true);
         break;
       }
       case 'tool_execution_end':
         this.running.delete(event.toolCallId); this.endTool(event.toolCallId, event.isError, event.result);
-        if (!this.running.size) { this.wait('正在思考'); this.scroll(); }
+        if (!this.running.size) { this.wait(t('正在思考', 'Thinking')); this.scroll(); }
         break;
       case 'agent_end':
         this.running.clear(); this.wait(null);
@@ -467,31 +468,31 @@ export class ChatPanel<S extends Settings = Settings> {
     switch (event.type) {
       case 'run_start':
         this.stopping = false; this.retire('.mw-retry'); this.resume.bar.hidden = true;
-        this.setBusy(true, '运行中');
+        this.setBusy(true, t('运行中', 'Running'));
         break;
       case 'run_end': this.ended(event); break;
-      case 'saved': this.setSync(`对话已保存 · ${clock(Date.now())}`); break;
-      case 'save_error': this.setSync(`对话保存失败：${event.error.message}`, true); break;
-      case 'forked': this.notice('另一个标签页也在继续这段对话，这里的新内容已另存为一段新对话。'); break;
+      case 'saved': this.setSync(t(`对话已保存 · ${clock(Date.now())}`, `Saved · ${clock(Date.now())}`)); break;
+      case 'save_error': this.setSync(t(`对话保存失败：${event.error.message}`, `Could not save: ${event.error.message}`), true); break;
+      case 'forked': this.notice(t('另一个标签页也在继续这段对话，这里的新内容已另存为一段新对话。', 'Another tab is continuing this conversation; what you add here was saved as a new conversation.')); break;
       case 'session':
         this.resume.bar.hidden = true;
-        this.replay(event.session.messages, event.reason === 'fresh' ? this.o.freshLead ?? '新对话。之前的对话已保存，可在 ☰ 历史对话里找回。' : undefined);
+        this.replay(event.session.messages, event.reason === 'fresh' ? this.o.freshLead ?? t('新对话。之前的对话已保存，可在 ☰ 历史对话里找回。', 'New conversation. The previous one is saved under History.') : undefined);
         break;
       case 'compact':
-        this.wait({ saving: '正在保存原会话', summarizing: '正在生成上下文摘要', storing: '正在保存整理后的会话' }[event.phase]);
+        this.wait({ saving: t('正在保存原会话', 'Saving the original'), summarizing: t('正在生成上下文摘要', 'Summarizing'), storing: t('正在保存整理后的会话', 'Saving the compacted conversation') }[event.phase]);
         break;
     }
   }
 
   private ended(result: RunResult) {
     this.wait(null); this.setBusy(false);
-    if (result.error) this.append(h('p', { class: 'mw-error', textContent: `运行出错：${result.error.message}` }));
+    if (result.error) this.append(h('p', { class: 'mw-error', textContent: t(`运行出错：${result.error.message}`, `Error: ${result.error.message}`) }));
     if (result.lengthStopped) this.append(h('p', { class: 'mw-error', role: 'status', textContent: LENGTH_STOP }));
     // 没来得及处理的补充：完整消息（附图、引用）留着，用户点了再原样发
     for (const message of result.unprocessed) {
-      const resend = h('button', { type: 'button', class: 'mw-btn mw-small', textContent: '重新发送这条补充' });
-      const card = h('div', { class: 'mw-unprocessed' }, h('p', { textContent: '以下补充尚未处理：' + userText((message as any).content) }), resend);
-      resend.onclick = () => { if (this.guard()) return; card.remove(); this.wait('等待模型响应'); void this.runtime.run(message); };
+      const resend = h('button', { type: 'button', class: 'mw-btn mw-small', textContent: t('重新发送这条补充', 'Resend this note') });
+      const card = h('div', { class: 'mw-unprocessed' }, h('p', { textContent: t('以下补充尚未处理：', 'Not processed yet: ') + userText((message as any).content) }), resend);
+      resend.onclick = () => { if (this.guard()) return; card.remove(); this.wait(t('等待模型响应', 'Waiting for the model')); void this.runtime.run(message); };
       this.append(card);
     }
     if (result.offers.length) this.showOffers(result.offers);
@@ -503,11 +504,11 @@ export class ChatPanel<S extends Settings = Settings> {
   private loaded(loaded: Loaded, boot = false) {
     if (!loaded.interrupted) return;
     this.resume.note.textContent = loaded.repaired
-      ? `上一轮被页面刷新或跳转打断，有 ${loaded.repaired} 个调用没收到结果（可能已执行）。点「继续」让智能体先核实再接着做。`
-      : '上一轮被页面刷新或跳转打断。';
+      ? t(`上一轮被页面刷新或跳转打断，有 ${loaded.repaired} 个调用没收到结果（可能已执行）。点「继续」让智能体先核实再接着做。`, `The last turn was cut off by a reload or navigation; ${loaded.repaired} call(s) got no result (they may have run). Click Continue and the agent will check before going on.`)
+      : t('上一轮被页面刷新或跳转打断。', 'The last turn was cut off by a reload or navigation.');
     this.resume.bar.hidden = false;
     if (boot && loaded.autoResume && this.o.autoResume) {
-      this.resume.note.textContent = '已重新连上，正在继续上一轮…';
+      this.resume.note.textContent = t('已重新连上，正在继续上一轮…', 'Reconnected, continuing the last turn…');
       void this.o.autoResume(loaded).then((go) => {
         if (go && !this.runtime.busy && !this.resume.bar.hidden && !this.settingsUI.problems().length) this.resume.button.click();
       });
@@ -516,7 +517,7 @@ export class ChatPanel<S extends Settings = Settings> {
 
   // ---------- 渲染 ----------
 
-  private emptyState(lead = this.o.empty ?? '告诉我你想做什么。对话会自动保存，下次打开可以接着做。') {
+  private emptyState(lead = this.o.empty ?? t('告诉我你想做什么。对话会自动保存，下次打开可以接着做。', 'Tell me what you want to do. Conversations are saved automatically; pick up where you left off next time.')) {
     const box = h('div', { class: 'mw-empty' }, h('p', { textContent: lead }));
     if (this.o.examples?.length) {
       box.append(h('div', { class: 'mw-examples' }, ...this.o.examples.map(({ label, text }) => {
@@ -531,12 +532,12 @@ export class ChatPanel<S extends Settings = Settings> {
 
   private userBubble(message: any) {
     if (message.contextSummary) {
-      this.append(h('div', { class: 'mw-summary mw-bot' }, h('strong', { textContent: '整理后的上下文 · 原会话保留在历史中' }), rich(userText(message.content))));
+      this.append(h('div', { class: 'mw-summary mw-bot' }, h('strong', { textContent: t('整理后的上下文 · 原会话保留在历史中', 'Compacted context · the original is in history') }), rich(userText(message.content))));
       return;
     }
     const images = imagesOf(message.content);
     this.append(h('div', { class: 'mw-user', textContent: userText(message.content) },
-      ...(images.length ? [h('span', { class: 'mw-user-images' }, ...images.map((src) => h('img', { src, alt: '附图' })))] : []),
+      ...(images.length ? [h('span', { class: 'mw-user-images' }, ...images.map((src) => h('img', { src, alt: t('附图', 'Attached image') })))] : []),
       ...(this.o.userExtras?.(message) ?? [])));
   }
 
@@ -544,7 +545,7 @@ export class ChatPanel<S extends Settings = Settings> {
     const text = message.content.filter((c: any) => c.type === 'text').map((c: any) => c.text).join('');
     const thought = message.content.filter((c: any) => c.type === 'thinking').map((c: any) => c.thinking).join('');
     if (thought) {
-      if (!this.thinking) { this.thinking = h('details', { class: 'mw-thinking' }, h('summary', { textContent: '思考过程' }), h('div')); this.append(this.thinking); }
+      if (!this.thinking) { this.thinking = h('details', { class: 'mw-thinking' }, h('summary', { textContent: t('思考过程', 'Reasoning') }), h('div')); this.append(this.thinking); }
       this.thinking.lastElementChild!.textContent = thought;
     }
     if (text) {
@@ -554,8 +555,8 @@ export class ChatPanel<S extends Settings = Settings> {
     if (done && message.stopReason === 'length') this.append(h('p', { class: 'mw-error', role: 'status', textContent: LENGTH_NOTICE }));
     if (done && message.stopReason === 'error') {
       const help = this.explain(message.errorMessage);
-      this.append(h('div', { class: 'mw-error mw-failure' }, h('p', { textContent: `模型请求失败：${help.text}` }),
-        ...(help.detail !== help.text ? [h('details', {}, h('summary', { textContent: '原始错误' }), h('code', { textContent: help.detail }))] : [])));
+      this.append(h('div', { class: 'mw-error mw-failure' }, h('p', { textContent: t(`模型请求失败：${help.text}`, `Model request failed: ${help.text}`) }),
+        ...(help.detail !== help.text ? [h('details', {}, h('summary', { textContent: t('原始错误', 'Raw error') }), h('code', { textContent: help.detail }))] : [])));
     }
   }
 
@@ -566,7 +567,7 @@ export class ChatPanel<S extends Settings = Settings> {
   private summary(name: string, args: any) {
     const custom = this.o.toolSummary?.(name, args);
     if (custom) return custom;
-    if (name === OFFER_TOOL) return `提议下一步：${offersOf(args).map((o) => o.label).join(' / ')}`;
+    if (name === OFFER_TOOL) return t('提议下一步：', 'Next steps: ') + offersOf(args).map((o) => o.label).join(' / ');
     return `${name} ${JSON.stringify(args ?? {}).slice(0, 200)}`;
   }
 
@@ -607,7 +608,7 @@ export class ChatPanel<S extends Settings = Settings> {
 
   /** 一排一键跟进的按钮；新的用户消息让之前的作废。 */
   private showOffers(offers: Offer[]) {
-    const row = h('div', { class: 'mw-offers', 'aria-label': '下一步' }, ...offers.map((o) => {
+    const row = h('div', { class: 'mw-offers', 'aria-label': t('下一步', 'Next steps') }, ...offers.map((o) => {
       const button = h('button', { type: 'button', class: 'mw-chip', textContent: o.label, title: o.message });
       button.onclick = () => { if (!this.guard()) void this.send(o.message); };
       return button;
@@ -621,16 +622,16 @@ export class ChatPanel<S extends Settings = Settings> {
   private offerRetry() {
     const retry = () => {
       if (this.guard() || !this.runtime.failed) return;
-      this.wait('重试中');
+      this.wait(t('重试中', 'Retrying'));
       void this.runtime.retry().catch((e) => { this.wait(null); this.retire('.mw-retry'); this.notice((e as Error).message, true); });
     };
     const help = this.explain((this.runtime.messages.at(-1) as any)?.errorMessage);
     const row = h('div', { class: 'mw-retry mw-row' });
     if (help.login) {
-      row.append(h('a', { class: 'mw-btn mw-small mw-primary', href: help.login, target: '_blank', rel: 'noopener', textContent: '去登录 ↗', title: `新标签页打开 ${help.login}，登录后回来点「重试」` }));
+      row.append(h('a', { class: 'mw-btn mw-small mw-primary', href: help.login, target: '_blank', rel: 'noopener', textContent: t('去登录 ↗', 'Sign in ↗'), title: t(`新标签页打开 ${help.login}，登录后回来点「重试」`, `Opens ${help.login} in a new tab; sign in, then come back and click Retry`) }));
     }
     if (help.suggest) {
-      const use = h('button', { type: 'button', class: 'mw-btn mw-small mw-primary', textContent: '改用推荐地址并重试', title: help.suggest });
+      const use = h('button', { type: 'button', class: 'mw-btn mw-small mw-primary', textContent: t('改用推荐地址并重试', 'Use the suggested URL and retry'), title: help.suggest });
       use.onclick = () => {
         if (this.guard()) return;
         this.o.settings.set({ ...this.o.settings.get(), relay: false, baseUrl: help.suggest! });
@@ -639,11 +640,11 @@ export class ChatPanel<S extends Settings = Settings> {
       };
       row.append(use);
     }
-    const again = h('button', { type: 'button', class: 'mw-btn mw-small', textContent: '重试' });
+    const again = h('button', { type: 'button', class: 'mw-btn mw-small', textContent: t('重试', 'Retry') });
     again.onclick = retry;
     row.append(again);
     if (help.settings) {
-      const open = h('button', { type: 'button', class: 'mw-btn mw-small mw-quiet', textContent: '模型设置' });
+      const open = h('button', { type: 'button', class: 'mw-btn mw-small mw-quiet', textContent: t('模型设置', 'Model settings') });
       open.onclick = () => this.settingsUI.toggle(true);
       row.append(open);
     }
@@ -653,7 +654,7 @@ export class ChatPanel<S extends Settings = Settings> {
   // ---------- 状态 ----------
 
   private placeholder(busy: boolean) {
-    return busy ? this.o.busyPlaceholder ?? '运行中…可以输入补充说明，发送后在下一步生效' : this.o.placeholder ?? '输入需求，Enter 发送，Shift+Enter 换行';
+    return busy ? this.o.busyPlaceholder ?? t('运行中…可以输入补充说明，发送后在下一步生效', 'Running… type a note; it applies from the next step') : this.o.placeholder ?? t('输入需求，Enter 发送，Shift+Enter 换行', 'What should I do? Enter to send, Shift+Enter for a new line');
   }
 
   private setBusy(busy: boolean, status = '') {
@@ -686,7 +687,7 @@ export class ChatPanel<S extends Settings = Settings> {
     this.jump.hidden = this.follow || (!this.waitLabel && !this.unseen);
     if (this.jump.hidden) return;
     this.jump.classList.toggle('idle', !this.waitLabel);
-    this.jump.lastElementChild!.textContent = `${this.waitLabel ? this.pending.lastElementChild!.textContent : '有新内容'} ↓`;
+    this.jump.lastElementChild!.textContent = `${this.waitLabel ? this.pending.lastElementChild!.textContent : t('有新内容', 'New messages')} ↓`;
   }
 
   private scroll(force = false) {
@@ -706,20 +707,20 @@ export class ChatPanel<S extends Settings = Settings> {
   private async renderHistory() {
     let list: SessionSummary[];
     try { list = await this.runtime.list(); }
-    catch (e) { this.historyList.replaceChildren(h('li', { class: 'mw-error', textContent: `读取历史失败：${(e as Error).message}` })); return; }
-    if (!list.length) { this.historyList.replaceChildren(h('li', { class: 'mw-empty', textContent: '还没有保存的对话。发出第一条消息后会自动保存。' })); return; }
+    catch (e) { this.historyList.replaceChildren(h('li', { class: 'mw-error', textContent: t(`读取历史失败：${(e as Error).message}`, `Could not read history: ${(e as Error).message}`) })); return; }
+    if (!list.length) { this.historyList.replaceChildren(h('li', { class: 'mw-empty', textContent: t('还没有保存的对话。发出第一条消息后会自动保存。', 'No saved conversations yet. They are saved after your first message.') })); return; }
     this.historyList.replaceChildren(...list.map((s) => {
-      const remove = h('button', { type: 'button', class: 'mw-icon', innerHTML: ICONS.close, 'data-tip': '删除这段对话', 'aria-label': '删除这段对话' });
+      const remove = h('button', { type: 'button', class: 'mw-icon', innerHTML: ICONS.close, 'data-tip': t('删除这段对话', 'Delete this conversation'), 'aria-label': t('删除这段对话', 'Delete this conversation') });
       remove.onclick = async (e) => {
         e.stopPropagation();
-        if (this.guard() || !await this.ask(`删除对话「${s.title}」？删除后无法恢复。`)) return;
+        if (this.guard() || !await this.ask(t(`删除对话「${s.title}」？删除后无法恢复。`, `Delete "${s.title}"? This cannot be undone.`))) return;
         this.loading = true;
         try { await this.runtime.remove(s.id); void this.renderHistory(); }
-        catch (error) { this.notice(`删除失败：${(error as Error).message}`, true); }
+        catch (error) { this.notice(t(`删除失败：${(error as Error).message}`, `Could not delete: ${(error as Error).message}`), true); }
         finally { this.loading = false; }
       };
-      const item = h('li', { class: s.id === this.runtime.session.id ? 'current' : '', tabIndex: 0, title: '继续这段对话' },
-        h('span', {}, h('strong', { textContent: s.title }), h('small', { textContent: `${clock(s.updatedAt)} · ${s.count} 条消息` })), remove);
+      const item = h('li', { class: s.id === this.runtime.session.id ? 'current' : '', tabIndex: 0, title: t('继续这段对话', 'Continue this conversation') },
+        h('span', {}, h('strong', { textContent: s.title }), h('small', { textContent: t(`${clock(s.updatedAt)} · ${s.count} 条消息`, `${clock(s.updatedAt)} · ${s.count} messages`) })), remove);
       item.onclick = () => void this.switchTo(s.id);
       item.onkeydown = (e) => { if (e.key === 'Enter') void this.switchTo(s.id); };
       return item;

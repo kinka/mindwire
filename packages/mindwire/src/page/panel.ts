@@ -4,6 +4,7 @@
 // - 程序性收起（跳转类 action、collapsePanel）不改这个状态。
 // 样式放在 shadow DOM 里，不受业务页 CSS 影响，也不污染业务页。
 import { MARK_SVG } from '../core/brand.ts';
+import { t } from '../core/i18n.ts';
 import { cleanTheme, type Scene, type Theme } from '../core/theme.ts';
 import { PROTOCOL, isMessage, type AgentState, type Message } from '../core/wire.ts';
 
@@ -110,7 +111,7 @@ export function createPanel(scope: string, src: () => string, agentOrigin: strin
   style.textContent = CSS;
   const fab = document.createElement('button');
   fab.className = 'fab'; fab.type = 'button';
-  const fabTitle = () => theme.fab?.text ?? options.fabText ?? '打开智能体（本页技能）';
+  const fabTitle = () => theme.fab?.text ?? options.fabText ?? t('打开智能体（本页技能）', 'Open the agent (this page\'s skills)');
   const paintFab = () => {
     const icon = theme.fab?.icon ?? options.fabIcon;
     // 图标可以是文字或 <svg> 标记（业务页自己的内容，不跨 origin）
@@ -170,7 +171,7 @@ export function createPanel(scope: string, src: () => string, agentOrigin: strin
   for (const edge of ['w', 'e', 's', 'sw', 'se'] as const) {
     const grip = document.createElement('div');
     grip.className = `grip ${edge}${edge === inner ? ' inner' : ''}`;
-    grip.title = '拖动调整大小（双击恢复默认）';
+    grip.title = t('拖动调整大小（双击恢复默认）', 'Drag to resize (double-click to reset)');
     drawer.append(grip);
     grip.ondblclick = resetLayout;
     grip.onpointerdown = (down) => {
@@ -237,7 +238,7 @@ export function createPanel(scope: string, src: () => string, agentOrigin: strin
     iframe?.remove();
     stale = false; ready = false;
     iframe = document.createElement('iframe');
-    iframe.title = '智能体';
+    iframe.title = t('智能体', 'Agent');
     iframe.allow = 'clipboard-write';
     iframe.src = src();
     drawer.append(iframe);
@@ -247,7 +248,7 @@ export function createPanel(scope: string, src: () => string, agentOrigin: strin
     if (on) ensureFrame();
     drawer.classList.toggle('on', on);
     fab.setAttribute('aria-expanded', String(on));
-    setTip(on ? '收起智能体' : fabTitle());
+    setTip(on ? t('收起智能体', 'Close the agent') : fabTitle());
     scenesBox.hidden = on || !scenesBox.childElementCount;
   };
 

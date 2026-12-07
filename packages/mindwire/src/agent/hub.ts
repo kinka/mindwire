@@ -1,5 +1,6 @@
 // agent 侧：管理同一浏览器里能直接通信的业务页（嵌入的 iframe、自己打开的弹窗、嵌着自己的父页）。
 // 对上层暴露的仍是 PageWire 的 listTools / invoke 形状，只是多了一层 page 寻址。
+import { t } from '../core/i18n.ts';
 import {
   CALL_TIMEOUT_MS, PROTOCOL, isMessage, randomId,
   type AgentState, type ConfirmSpec, type InvokeResult, type ListToolsResult, type Message, type PageInfo,
@@ -78,7 +79,7 @@ export class PageHub extends EventTarget {
     this.check(target.origin);
     // 不能 noopener：要拿到窗口引用。业务页靠 origin 白名单 + opener 关系判断是否信任我们。
     const win = window.open(target.href, '_blank');
-    if (!win) throw new Error('弹窗被浏览器拦截了，请允许本站弹出窗口');
+    if (!win) throw new Error(t('弹窗被浏览器拦截了，请允许本站弹出窗口', 'The browser blocked the popup; allow popups for this site'));
     this.track(win, target.origin, 'popup');
     return win;
   }
@@ -128,7 +129,7 @@ export class PageHub extends EventTarget {
   // ---------------------------------------------------------------------------
 
   private check(origin: string) {
-    if (this.options.allowOrigins !== '*' && !this.options.allowOrigins.includes(origin)) throw new Error(`${origin} 不在允许连接的业务页名单里`);
+    if (this.options.allowOrigins !== '*' && !this.options.allowOrigins.includes(origin)) throw new Error(t(`${origin} 不在允许连接的业务页名单里`, `${origin} is not on the list of allowed business pages`));
   }
 
   private require(key: string): PageConn {

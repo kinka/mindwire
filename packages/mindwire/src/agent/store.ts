@@ -2,6 +2,7 @@
 // 面板模式下业务页跳转会把智能体 iframe 一起重载：每条消息落盘、当前会话 id 记在 sessionStorage，重载后接着用。
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import { userText as visibleText } from './context.ts';
+import { t } from '../core/i18n.ts';
 
 export type PageRef = { bizId: string; url: string; title: string };
 /** agent 是智能体 profile id；旧会话没有这个字段，算 default。 */
@@ -77,7 +78,7 @@ export async function list(agent?: string): Promise<SessionSummary[]> {
 
 export function newSession(agent = 'default', id: string = crypto.randomUUID()): Session {
   const now = Date.now();
-  return { id, agent, title: '新对话', createdAt: now, updatedAt: now, pages: [], messages: [] };
+  return { id, agent, title: t('新对话', 'New conversation'), createdAt: now, updatedAt: now, pages: [], messages: [] };
 }
 
 /** 用户自己说的话（不含隐藏上下文）。 */

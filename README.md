@@ -204,6 +204,8 @@ page.setScenes([...], { placement: 'panel' }); // SPA 换页时换一组胶囊�
 
 两种写法都支持：回执带 `outcome`（`not_submitted / committed / failed / partial / unknown`，失败时标签贴在 error 前面，成功时并进 data）、`afterReply`、`collapsePanel`，handler 里用 `ctx.confirm`（或 `ctx.requestConfirm`）自己发审批。
 
+**界面语言**：面板、控制台、审批卡有中文和英文两套文案，默认跟随浏览器语言（`zh*` 为中文，其余英文）。可以用地址栏 `?lang=zh|en`、`localStorage['mindwire.lang']` 或 `init({ lang })` 指定，业务页指定的语言会传给面板。给模型的提示词和工具说明不翻译，默认智能体按用户说话的语言回答。
+
 只要协议、自己嵌智能体时，传 `panel: false`。打包的项目用 `import { init } from '@kinka/mindwire/page'`。
 
 一个页面只挂一份：重复调 `MindWire.init` 返回已有实例，直接调 `exposePage` 也一样（登记在 `window` 上，页面里有两份 `page-sdk.js` 或两个包也互相看得见）。要换业务用 `setContext({ bizId })` / `update({ bizId })`，或先 `destroy()` / `stop()`。两份同时暴露时，智能体的握手和调用两边都会回，调用会随机失败。

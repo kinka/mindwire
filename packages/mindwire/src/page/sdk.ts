@@ -12,6 +12,7 @@ import { composeMessage, createPanel, type Panel, type PanelOptions } from './pa
 import type { DomainDefinition, SkillDefinition, SkillSummary, WriteLimit } from '../core/skills.ts';
 import { cleanScenes, cleanTheme, type Scene, type ScenePlacement, type Theme } from '../core/theme.ts';
 import type { AgentState, Executor, PageInfo } from '../core/wire.ts';
+import { explicitLang, setLang, type Lang } from '../core/i18n.ts';
 
 export type InitOptions = {
   /** 业务标识，如 tickets、crm */
@@ -46,6 +47,8 @@ export type InitOptions = {
   /** 胶囊显示在哪，默认 panel：面板里；page：面板收起时悬浮按钮旁；both：两处 */
   scenePlacement?: ScenePlacement;
   log?: (line: string) => void;
+  /** 界面语言（面板跟着用）。默认跟随浏览器；本页地址带 ?lang= 时也会传给面板。 */
+  lang?: Lang;
 };
 
 export type MindWirePage = {
@@ -94,6 +97,7 @@ export function init(options: InitOptions): MindWirePage {
       + (options.skills?.length ? '；这次传入的 skills 不生效，要追加技能用 addSkills' : ''));
     return existing;
   }
+  if (options.lang) setLang(options.lang);
   const agentUrl = new URL(options.agentUrl || scriptBase || location.href, location.href);
   if (!/^https?:$/.test(agentUrl.protocol)) throw new Error(`MindWire.init：agentUrl 须是 http(s) 地址：${agentUrl.href}`);
   const agent = options.agent ?? scriptAgent;
@@ -103,6 +107,8 @@ export function init(options: InitOptions): MindWirePage {
   const src = () => {
     const url = new URL(agentUrl.href);
     if (agent) url.searchParams.set('agent', agent);
+    const language = options.lang ?? explicitLang();
+    if (language) url.searchParams.set('lang', language);
     return url.href;
   };
 

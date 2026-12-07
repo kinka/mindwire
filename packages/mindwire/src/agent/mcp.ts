@@ -5,6 +5,7 @@
 // - 某台服务器连不上，只跳过它的工具并报告错误，不影响这一轮。
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { CONFIRM_UNAVAILABLE_ERROR, REJECTED_ERROR, type ConfirmSpec, type ContentBlock } from '../core/wire.ts';
+import { t } from '../core/i18n.ts';
 
 export const MCP_PROTOCOL_VERSION = '2025-06-18';
 /** 连接并列出工具的时限；超时只跳过这台服务器。 */
@@ -68,9 +69,9 @@ export function parseHeaders(text: string): Record<string, string> {
 /** 地址不能用的原因；能用返回空串。 */
 export function urlProblem(url: string, pageProtocol = typeof location === 'undefined' ? '' : location.protocol): string {
   let parsed: URL;
-  try { parsed = new URL(url.trim()); } catch { return '地址无效'; }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '地址须为 http(s)://';
-  if (pageProtocol === 'https:' && parsed.protocol === 'http:') return 'HTTPS 页面不能连接 HTTP 地址（混合内容会被浏览器拦截）';
+  try { parsed = new URL(url.trim()); } catch { return t('地址无效', 'Invalid URL'); }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return t('地址须为 http(s)://', 'The URL must start with http(s)://');
+  if (pageProtocol === 'https:' && parsed.protocol === 'http:') return t('HTTPS 页面不能连接 HTTP 地址（混合内容会被浏览器拦截）', 'An HTTPS page cannot connect to an HTTP URL (the browser blocks mixed content)');
   return '';
 }
 
@@ -81,7 +82,8 @@ function unreachable(url: string, error: unknown): Error {
   if (!(error instanceof TypeError) && !/fetch|network|load failed/i.test(message)) return error instanceof Error ? error : new Error(message);
   const origin = (() => { try { return new URL(url).origin; } catch { return url; } })();
   const here = typeof location === 'undefined' ? '本站' : `本站（${location.origin}）`;
-  return new Error(`浏览器无法访问 ${origin}：可能是服务器没有允许${here}跨域访问、没有正确响应 OPTIONS 预检，或者证书无效、网络不通。（${message}）`);
+  return new Error(t(`浏览器无法访问 ${origin}：可能是服务器没有允许${here}跨域访问、没有正确响应 OPTIONS 预检，或者证书无效、网络不通。（${message}）`,
+    `The browser cannot reach ${origin}: the server may not allow ${typeof location === 'undefined' ? 'this site' : location.origin} cross-origin, may not answer the OPTIONS preflight, or the certificate or network is bad. (${message})`));
 }
 
 // 超时或外部取消，哪个先到算哪个。不用 AbortSignal.any / AbortSignal.timeout：前者要 Safari 17.4，后者要 Chrome 124（见 scripts/compat.ts）
@@ -163,7 +165,7 @@ export class McpClient {
       }
       if (!response.ok) {
         const text = (await response.text().catch(() => '')).slice(0, 300);
-        const hint = response.status === 401 || response.status === 403 ? '，请检查请求头里的令牌' : '';
+        const hint = response.status === 401 || response.status === 403 ? t('，请检查请求头里的令牌', '; check the token in the headers') : '';
         throw new Error(`MCP ${method} 失败：HTTP ${response.status}${hint}${text ? `：${text}` : ''}`);
       }
       const session = response.headers.get('mcp-session-id');
@@ -350,10 +352,10 @@ export class McpHub {
             title,
             summary: (tool.description ?? '').split('\n')[0]!.slice(0, 200) || undefined,
             fields: [
-              { label: '服务器', value: `${server.name}（${server.url}）` },
+              { label: t('服务器', 'Server'), value: t(`${server.name}（${server.url}）`, `${server.name} (${server.url})`) },
               ...Object.entries(args).map(([k, v]) => ({ label: k, value: clip(typeof v === 'string' ? v : JSON.stringify(v), 500) })),
             ],
-            confirmText: '确认调用',
+            confirmText: t('确认调用', 'Approve call'),
           };
           if (!await this.o.confirm(spec, server, tool)) throw new Error(REJECTED_ERROR);
         }

@@ -1,6 +1,7 @@
 // 站点首页入口：控制台顶层页面左栏的「接入指南 / 工单 Demo / 安全说明」和「它是怎么工作的」演示卡片。
 // 只在顶层页面挂（业务页浮层里的控制台不显示）；样式在 guide/entry.css。
 import { mountFlow } from './flow.ts';
+import { t } from '../src/core/i18n.ts';
 
 export type EntryOptions = {
   /** 接入指南目录，默认 console.js 旁的 guide/（安全说明在 guide/security/） */
@@ -10,9 +11,9 @@ export type EntryOptions = {
 };
 
 const SECURITY_DOCS: [file: string, label: string][] = [
-  ['security-architecture.html', '架构与信任边界'],
-  ['security-comparison.html', '与 WorkBuddy 对比'],
-  ['security-governance.html', '安全问答与统一管控'],
+  ['security-architecture.html', t('架构与信任边界', 'Architecture and trust boundaries')],
+  ['security-comparison.html', t('与 WorkBuddy 对比', 'Compared with WorkBuddy')],
+  ['security-governance.html', t('安全问答与统一管控', 'Security Q&A and governance')],
 ];
 
 export function mountEntry(options: EntryOptions = {}): void {
@@ -27,25 +28,25 @@ export function mountEntry(options: EntryOptions = {}): void {
 
   const nav = document.createElement('nav');
   nav.className = 'guide-entry';
-  nav.setAttribute('aria-label', 'MindWire 接入');
+  nav.setAttribute('aria-label', t('MindWire 接入', 'Add MindWire'));
   const heading = document.createElement('h1');
-  heading.textContent = '把 MindWire 接入你的网页';
+  heading.textContent = t('把 MindWire 接入你的网页', 'Add MindWire to your web app');
   const description = document.createElement('p');
-  description.textContent = '一行引入 SDK，复制代码就能跑通第一个页面技能。';
+  description.textContent = t('一行引入 SDK，复制代码就能跑通第一个页面技能。', 'One script tag and a few lines of code give you your first page skill.');
   const guide = document.createElement('a');
   guide.className = 'guide-entry-primary';
   guide.href = guideUrl.href;
-  guide.textContent = '查看接入指南 →';
+  guide.textContent = t('查看接入指南 →', 'Integration guide (Chinese) →');
   const demo = document.createElement('a');
   demo.href = demoUrl.href;
-  demo.textContent = '体验工单 Demo';
+  demo.textContent = t('体验工单 Demo', 'Try the tickets demo');
   const actions = document.createElement('div');
   actions.className = 'guide-entry-actions';
   actions.append(guide, demo);
 
   const security = document.createElement('p');
   security.className = 'guide-entry-security';
-  security.append('安全说明：');
+  security.append(t('安全说明：', 'Security docs (Chinese): '));
   SECURITY_DOCS.forEach(([file, label], i) => {
     const link = document.createElement('a');
     link.href = new URL(`security/${file}`, guideUrl).href;

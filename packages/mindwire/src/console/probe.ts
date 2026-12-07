@@ -8,6 +8,7 @@
 // 读到了也可能是服务器给静态文件加了 Access-Control-Allow-Origin（GitHub Pages 这类静态托管默认 *）：
 // 那样正常浏览器也读得到，测不出同源策略。同源请求能看到这个响应头，据此报 cors（部署问题），不误报成浏览器被改。
 export type ProbeResult = 'ok' | 'disabled' | 'unknown' | 'cors';
+import { t } from '../core/i18n.ts';
 
 export function probeWebSecurity(options: { script?: string; timeout?: number } = {}): Promise<ProbeResult> {
   const script = options.script ?? new URL('probe.js', location.href).href;
@@ -39,8 +40,11 @@ async function corsHeader(script: string): Promise<boolean> {
   } catch { return false; }
 }
 
-export const PROBE_CORS = '这个部署给静态文件加了跨域响应头（Access-Control-Allow-Origin），浏览器安全检测因此无法判断，智能体暂不提供服务。请管理员去掉 MindWire 静态文件上的跨域头；静态托管去不掉时，把 securityProbe 设为 off 并知悉风险。';
+export const PROBE_CORS = t('这个部署给静态文件加了跨域响应头（Access-Control-Allow-Origin），浏览器安全检测因此无法判断，智能体暂不提供服务。请管理员去掉 MindWire 静态文件上的跨域头；静态托管去不掉时，把 securityProbe 设为 off 并知悉风险。',
+  'This deployment adds a cross-origin header (Access-Control-Allow-Origin) to its static files, so the browser security check cannot decide, and the agent is not available. Ask the administrator to remove that header from the MindWire files; on static hosts where it cannot be removed, set securityProbe to off and accept the risk.');
 
-export const PROBE_BLOCKED = '这个浏览器关闭了同源策略等安全机制（例如用 --disable-web-security 启动），智能体在这种环境下不提供服务。请用正常方式启动浏览器后再打开本页。';
+export const PROBE_BLOCKED = t('这个浏览器关闭了同源策略等安全机制（例如用 --disable-web-security 启动），智能体在这种环境下不提供服务。请用正常方式启动浏览器后再打开本页。',
+  'This browser has the same-origin policy or similar protections turned off (for example started with --disable-web-security), so the agent is not available. Start the browser normally and open this page again.');
 
-export const PROBE_UNKNOWN = '没能完成浏览器安全检测（检测脚本没有加载或超时），无法确认这个浏览器的同源策略是否生效，智能体暂不提供服务。网络恢复后点「重新检测」；如果一直失败，请联系管理员。';
+export const PROBE_UNKNOWN = t('没能完成浏览器安全检测（检测脚本没有加载或超时），无法确认这个浏览器的同源策略是否生效，智能体暂不提供服务。网络恢复后点「重新检测」；如果一直失败，请联系管理员。',
+  'The browser security check did not finish (its script did not load or timed out), so it is unclear whether the same-origin policy is in force, and the agent is not available. Click Check again once the network is back; if it keeps failing, contact your administrator.');

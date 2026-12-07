@@ -5,6 +5,7 @@ import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messag
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy';
 import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.lazy';
 import type { ThinkingLevel } from '@earendil-works/pi-agent-core';
+import { t } from '../core/i18n.ts';
 
 export type ApiKind = 'anthropic-messages' | 'openai-completions' | 'openai-responses';
 export type Settings = {
@@ -99,14 +100,17 @@ export function endpoint(s: Settings, relayUrl?: string): string {
 }
 
 /** 设置里还缺什么；空数组表示能用。relay=false 时 relay 选项不可用（宿主没有转发）也会提示。 */
+/** 「没填模型名」这条问题的文案（设置页据此判断还差的是不是只有模型名）。 */
+export const missingModel = (): string => t('请填写模型名', 'Enter a model name');
+
 export function problems(s: Settings, options: { relayAvailable?: boolean } = {}): string[] {
   const out: string[] = [];
-  if (!s.model.trim()) out.push('请填写模型名');
-  if (!s.apiKey.trim() && !s.loginAuth) out.push('请填写 API Key');
-  if (s.relay && options.relayAvailable === false) out.push('当前部署没有同源转发，请填写接口地址直连');
+  if (!s.model.trim()) out.push(missingModel());
+  if (!s.apiKey.trim() && !s.loginAuth) out.push(t('请填写 API Key', 'Enter an API key'));
+  if (s.relay && options.relayAvailable === false) out.push(t('当前部署没有同源转发，请填写接口地址直连', 'This deployment has no same-origin relay; enter an endpoint URL to connect directly'));
   else if (!s.relay) {
-    if (!/^https?:\/\//.test(s.baseUrl)) out.push('请填写以 http(s):// 开头的接口地址');
-    else if (typeof location !== 'undefined' && location.protocol === 'https:' && s.baseUrl.startsWith('http:')) out.push('HTTPS 页面不能直连 HTTP 接口（混合内容会被浏览器拦截），请改用同源转发');
+    if (!/^https?:\/\//.test(s.baseUrl)) out.push(t('请填写以 http(s):// 开头的接口地址', 'Enter an endpoint URL starting with http(s)://'));
+    else if (typeof location !== 'undefined' && location.protocol === 'https:' && s.baseUrl.startsWith('http:')) out.push(t('HTTPS 页面不能直连 HTTP 接口（混合内容会被浏览器拦截），请改用同源转发', 'An HTTPS page cannot call an HTTP endpoint (the browser blocks mixed content); use the same-origin relay'));
   }
   return out;
 }
@@ -177,51 +181,52 @@ function gatewaySaid(detail: string): string {
 
 /** 把 SDK 的错误（「Connection error.」「401 {...}」）翻译成用户能照着做的说明。 */
 export function explainFailure(message: string | undefined, s: Settings, ctx: FailureContext): FailureHelp {
-  const detail = message?.trim() || '未知错误';
+  const detail = message?.trim() || t('未知错误', 'Unknown error');
   const status = Number(/^(\d{3})\b/.exec(detail)?.[1] ?? 0);
   const said = status ? gatewaySaid(detail) : '';
-  const quote = said ? `：${said}` : '';
+  const quote = said ? t(`：${said}`, `: ${said}`) : '';
   const host = hostOf(ctx.endpoint);
   const here = ctx.origin ?? (typeof location !== 'undefined' ? location.origin : '');
   const crossOrigin = !!here && !!originOf(ctx.endpoint) && originOf(ctx.endpoint) !== here;
   const onSuggested = !s.relay && !!ctx.suggested && sameUrl(s.baseUrl, ctx.suggested);
   const suggest = !s.relay && ctx.suggested && !onSuggested ? ctx.suggested : undefined;
-  const orSuggest = suggest ? '，或者改回部署推荐的接口地址' : '';
+  const orSuggest = suggest ? t('，或者改回部署推荐的接口地址', ', or switch back to the endpoint recommended by this deployment') : '';
   const help = (text: string, extra: Omit<FailureHelp, 'text' | 'detail'> = {}): FailureHelp => ({ text, detail, ...extra });
 
   if (!status && NETWORK.test(detail)) {
     if (crossOrigin) {
       const headers = s.api === 'anthropic-messages' ? 'anthropic-*、x-stainless-*' : 'authorization、x-stainless-*';
-      return help(`连不上 ${host}。它和本页不同源，最常见的原因是浏览器拦下了跨域请求：对方要允许本站跨域（放行 OPTIONS 预检和 ${headers} 等请求头）。也可能是地址写错或网络不通。${usesLogin(s) ? '另外，登录态只发给和本页同源的接口，跨域时要填 API Key。' : ''}请检查接口地址${orSuggest}。`, { suggest, settings: true });
+      return help(t(`连不上 ${host}。它和本页不同源，最常见的原因是浏览器拦下了跨域请求：对方要允许本站跨域（放行 OPTIONS 预检和 ${headers} 等请求头）。也可能是地址写错或网络不通。${usesLogin(s) ? '另外，登录态只发给和本页同源的接口，跨域时要填 API Key。' : ''}请检查接口地址${orSuggest}。`,
+        `Cannot reach ${host}. It is a different origin from this page, and the usual cause is the browser blocking the cross-origin request: the server must allow this site (answer the OPTIONS preflight and allow headers such as ${headers}). The URL may also be wrong or the network down.${usesLogin(s) ? ' Also, your login session is only sent to same-origin endpoints; cross-origin needs an API key.' : ''} Check the endpoint URL${orSuggest}.`), { suggest, settings: true });
     }
-    return help(`连不上 ${host}：网络不通，或者服务没有启动。稍后点「重试」；一直这样请检查接口地址。`, { settings: true });
+    return help(t(`连不上 ${host}：网络不通，或者服务没有启动。稍后点「重试」；一直这样请检查接口地址。`, `Cannot reach ${host}: the network is down or the service is not running. Click Retry later; if it keeps failing, check the endpoint URL.`), { settings: true });
   }
-  if (/no api key/i.test(detail)) return help('还没有填 API Key：请在模型设置里填写。', { settings: true });
+  if (/no api key/i.test(detail)) return help(t('还没有填 API Key：请在模型设置里填写。', 'No API key yet: add one in Model settings.'), { settings: true });
 
   if (status === 401 || status === 403) {
     if (usesLogin(s)) {
       // 登录态靠同源 Cookie（loginFetch 只在同源时带），跨域接口永远收不到
-      if (crossOrigin) return help(`${host} 收不到你的登录态：登录态（Cookie）只会发给和本页同源的接口。请在模型设置里填 API Key${orSuggest}。`, { suggest, settings: true });
+      if (crossOrigin) return help(t(`${host} 收不到你的登录态：登录态（Cookie）只会发给和本页同源的接口。请在模型设置里填 API Key${orSuggest}。`, `${host} does not get your login session: cookies are only sent to same-origin endpoints. Add an API key in Model settings${orSuggest}.`), { suggest, settings: true });
       const login = (onSuggested || s.relay) ? ctx.loginUrl : undefined;
       if (login) {
         return help(status === 401
-          ? `需要先登录：你还没有登录 ${hostOf(login)}，或者登录已过期。点「去登录」，在新打开的页面登录后，回到这里点「重试」。`
-          : `接口拒绝了请求（403）${quote}。如果是登录过期，点「去登录」重新登录后回来点「重试」；否则请在模型设置里填一个有权限的 API Key。`, { login, settings: status === 403 });
+          ? t(`需要先登录：你还没有登录 ${hostOf(login)}，或者登录已过期。点「去登录」，在新打开的页面登录后，回到这里点「重试」。`, `Sign-in needed: you are not signed in to ${hostOf(login)}, or the session expired. Click Sign in, sign in on the new page, then come back and click Retry.`)
+          : t(`接口拒绝了请求（403）${quote}。如果是登录过期，点「去登录」重新登录后回来点「重试」；否则请在模型设置里填一个有权限的 API Key。`, `The endpoint refused the request (403)${quote}. If your session expired, click Sign in and then Retry; otherwise add an API key with access in Model settings.`), { login, settings: status === 403 });
       }
-      return help(`接口要求登录（${status}）${quote}。请先登录 ${host} 再回来点「重试」，或者在模型设置里填 API Key${orSuggest}。`, { suggest, settings: true });
+      return help(t(`接口要求登录（${status}）${quote}。请先登录 ${host} 再回来点「重试」，或者在模型设置里填 API Key${orSuggest}。`, `The endpoint requires sign-in (${status})${quote}. Sign in to ${host} and click Retry, or add an API key in Model settings${orSuggest}.`), { suggest, settings: true });
     }
-    return help(`API Key 不对、已过期或没有权限（${status}）${quote}。请在模型设置里换一个 Key。`, { settings: true });
+    return help(t(`API Key 不对、已过期或没有权限（${status}）${quote}。请在模型设置里换一个 Key。`, `The API key is wrong, expired or lacks access (${status})${quote}. Use another key in Model settings.`), { settings: true });
   }
   if ((status === 400 || status === 404 || status === 422) && /model/i.test(said)) {
-    return help(`接口不认模型「${s.model}」${quote}。请在模型设置里换一个模型（可以点「获取列表」）。`, { settings: true });
+    return help(t(`接口不认模型「${s.model}」${quote}。请在模型设置里换一个模型（可以点「获取列表」）。`, `The endpoint does not know model "${s.model}"${quote}. Pick another model in Model settings (Fetch list helps).`), { settings: true });
   }
   if (status === 404) {
-    return help(`接口地址不对：${ctx.endpoint} 下没有找到模型接口（404）。接口地址只填到网关根，不要带 /v1/messages、/chat/completions 之类的路径${orSuggest}。`, { suggest, settings: true });
+    return help(t(`接口地址不对：${ctx.endpoint} 下没有找到模型接口（404）。接口地址只填到网关根，不要带 /v1/messages、/chat/completions 之类的路径${orSuggest}。`, `Wrong endpoint URL: no model API under ${ctx.endpoint} (404). Use the gateway root only, without paths like /v1/messages or /chat/completions${orSuggest}.`), { suggest, settings: true });
   }
-  if (status === 413) return help('请求太大（413）：对话或图片超出了接口的限制。可以点「整理上下文」，或者去掉大图再试。');
-  if (status === 429) return help(`请求太频繁，或者额度用完了（429）${quote}。稍等片刻再点「重试」。`);
-  if (status >= 500) return help(`接口出错（${status}）${quote}。模型服务暂时不可用，已经自动重试过；稍后再点「重试」，一直这样请联系接口维护方。`);
-  if (status === 400) return help(`接口拒绝了这次请求（400）${quote}。`, { settings: true });
+  if (status === 413) return help(t('请求太大（413）：对话或图片超出了接口的限制。可以点「整理上下文」，或者去掉大图再试。', 'Request too large (413): the conversation or images exceed the endpoint limit. Compact the context or drop large images and try again.'));
+  if (status === 429) return help(t(`请求太频繁，或者额度用完了（429）${quote}。稍等片刻再点「重试」。`, `Too many requests or quota used up (429)${quote}. Wait a moment, then click Retry.`));
+  if (status >= 500) return help(t(`接口出错（${status}）${quote}。模型服务暂时不可用，已经自动重试过；稍后再点「重试」，一直这样请联系接口维护方。`, `Endpoint error (${status})${quote}. The model service is unavailable and was already retried; click Retry later, and contact whoever runs the endpoint if it persists.`));
+  if (status === 400) return help(t(`接口拒绝了这次请求（400）${quote}。`, `The endpoint rejected this request (400)${quote}.`), { settings: true });
   return help(detail);
 }
 
@@ -249,8 +254,8 @@ export async function listModels(s: Settings, signal?: AbortSignal, relayUrl?: s
   } else response = await fetch(root + '/v1/models', { headers: { authorization: `Bearer ${key}` }, signal });
   if (!response.ok) {
     // 不少网关（例如只转发对话请求的）没有 /v1/models：不影响使用，手填模型名即可
-    const hint = [401, 403, 404, 405, 501].includes(response.status) ? '。这个接口可能不提供模型列表，可以直接填写模型名' + (response.status === 401 || response.status === 403 ? '（Key 不对也会这样）' : '') : '';
-    throw new Error(`获取模型列表失败（${response.status}）${hint}`);
+    const hint = [401, 403, 404, 405, 501].includes(response.status) ? t('。这个接口可能不提供模型列表，可以直接填写模型名', '. This endpoint may not offer a model list; type the model name instead') + (response.status === 401 || response.status === 403 ? t('（Key 不对也会这样）', ' (a wrong key also causes this)') : '') : '';
+    throw new Error(t(`获取模型列表失败（${response.status}）${hint}`, `Could not fetch the model list (${response.status})${hint}`));
   }
   const body = await response.json();
   return (body.data ?? body.models ?? []).map((m: { id?: string; name?: string }) => m.id ?? m.name).filter(Boolean).sort();

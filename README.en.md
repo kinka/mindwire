@@ -15,7 +15,9 @@ Most "AI operates the web" approaches look at screenshots and simulate clicks. M
 - **Writes need approval.** Every `sideEffect: 'write'` call shows an approval card with what will change; nothing runs unless the user clicks. Writes are also rate-limited (10 per minute by default) and tagged with request headers so your backend can tell agent calls apart.
 - **One skill spec, two transports.** The same `skills` array works with MindWire (agent in the browser) and with PageWire (any remote MCP client through a relay).
 
-The [live demo](https://kinka.github.io/mindwire/) runs without an API key: pick "先看演示（不连模型）" (*demo without a model*) and a scripted model drives the real skill calls, approval card and page updates. Put in your own key to use a real model. The UI text is in Chinese for now; English UI is on the roadmap.
+The [live demo](https://kinka.github.io/mindwire/) runs without an API key: pick "Try the demo (no model needed)" and a scripted model drives the real skill calls, approval card and page updates. Put in your own key to use a real model.
+
+The UI (panel, console, approval cards) speaks English and Chinese and follows the browser language; force one with `?lang=en|zh` or `init({ lang })`. The integration guide and the security write-ups are in Chinese for now.
 
 ## Quick start
 

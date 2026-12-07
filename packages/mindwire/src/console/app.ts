@@ -18,6 +18,7 @@ import { h } from '../chat/dom.ts';
 import { ICONS } from '../chat/icons.ts';
 import { mcpSection } from '../chat/mcp.ts';
 import { cleanScenes, cleanTheme } from '../core/theme.ts';
+import { lang, t } from '../core/i18n.ts';
 import { PROBE_BLOCKED, PROBE_CORS, PROBE_UNKNOWN, probeWebSecurity } from './probe.ts';
 import type { AgentState, DomainInfo, PageState } from '../core/wire.ts';
 
@@ -82,14 +83,26 @@ export type ConsoleConfig = {
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
+/** console.html 里写死的中文：英文界面时换掉。 */
+function localizeShell() {
+  document.documentElement.lang = lang() === 'zh' ? 'zh-CN' : 'en';
+  if (lang() === 'zh') return;
+  const url = document.getElementById('url') as HTMLInputElement | null;
+  if (url) url.placeholder = 'Business page URL, e.g. http://localhost:5181/';
+  const set = (id: string, text: string) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  set('embed', 'Embed here'); set('open', 'Open in popup');
+  const hint = document.querySelector('#connect .hint');
+  if (hint) hint.textContent = 'Both talk through window references and postMessage, never through a server. The popup must be opened by your click (browsers only allow popups from a user gesture).';
+}
+
 /** 按 ?agent= 选智能体；不在本部署启用名单里的不给用。 */
 export function pickAgent(config: ConsoleConfig, search = location.search): { profile: AgentProfile; warning?: string } {
   const enabled = (config.agents?.length ? config.agents : agents().map((a) => a.id)).filter((id) => getAgent(id));
   const fallback = getAgent(config.defaultAgent && enabled.includes(config.defaultAgent) ? config.defaultAgent : enabled[0] ?? 'default') ?? agents()[0];
-  if (!fallback) throw new Error('没有注册任何智能体');
+  if (!fallback) throw new Error(t('没有注册任何智能体', 'No agent is registered'));
   const wanted = new URLSearchParams(search).get('agent')?.trim();
   if (!wanted) return { profile: fallback };
-  if (!enabled.includes(wanted)) return { profile: fallback, warning: `本部署没有启用智能体「${wanted}」，已改用 ${fallback.name}。可用：${enabled.join(', ')}` };
+  if (!enabled.includes(wanted)) return { profile: fallback, warning: t(`本部署没有启用智能体「${wanted}」，已改用 ${fallback.name}。可用：${enabled.join(', ')}`, `Agent "${wanted}" is not enabled on this deployment; using ${fallback.name}. Available: ${enabled.join(', ')}`) };
   return { profile: getAgent(wanted)! };
 }
 
@@ -105,6 +118,7 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
   const panelMode = window.parent !== window; // 嵌在业务页里当侧栏
   document.body.classList.toggle('panel', panelMode);
   document.title = profile.name;
+  localizeShell();
 
   // 部署方给的模型接口作默认值；用户保存过的设置优先
   const { loginUrl, ...suggested } = config.llm ?? {};
@@ -135,12 +149,12 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
     servers: () => mcpServers.load(),
     confirm: async (spec, server) => {
       setState('ask');
-      try { return await chat.confirmCard(spec, `MCP ${server.name}`, '请求调用'); } finally { setState('tool'); }
+      try { return await chat.confirmCard(spec, `MCP ${server.name}`, t('请求调用', 'wants to call')); } finally { setState('tool'); }
     },
     onError: (server, error) => {
       if (mcpErrors.get(server.id) === error.message) return;
       mcpErrors.set(server.id, error.message);
-      chat.notice(`MCP 服务器「${server.name || server.url}」本轮不可用，已跳过：${error.message}`, true);
+      chat.notice(t(`MCP 服务器「${server.name || server.url}」本轮不可用，已跳过：${error.message}`, `MCP server "${server.name || server.url}" is unavailable this turn and was skipped: ${error.message}`), true);
     },
     onListed: (server) => { mcpErrors.delete(server.id); },
   });
@@ -154,7 +168,7 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
 
   // ---------- 对话 ----------
   const status = h('span', { class: 'mw-console-status' });
-  const collapse = h('button', { type: 'button', class: 'mw-icon', innerHTML: ICONS.minimize, 'data-tip': '收起面板', 'aria-label': '收起面板', hidden: true });
+  const collapse = h('button', { type: 'button', class: 'mw-icon', innerHTML: ICONS.minimize, 'data-tip': t('收起面板', 'Minimize panel'), 'aria-label': t('收起面板', 'Minimize panel'), hidden: true });
   chat = new ChatPanel({
     runtime,
     container: $('chat'),
@@ -165,20 +179,20 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
     settings: {
       get: () => settings,
       set: (s) => { settings = pin(s); saved.store(settings); if (!models.problems(settings).length) localStorage.removeItem(SCRIPTED_KEY); },
-      ...(Object.keys(pinned).length ? { locked: { fields: Object.keys(pinned).filter((k) => k !== 'loginAuth'), note: '本部署统一指定，不能修改' } } : {}),
+      ...(Object.keys(pinned).length ? { locked: { fields: Object.keys(pinned).filter((k) => k !== 'loginAuth'), note: t('本部署统一指定，不能修改', 'Set by this deployment; cannot be changed') } } : {}),
       baseUrlDefault: llm.baseUrl,
       loginUrl,
       sections: [mcpSection({ store: mcpServers, hub: mcp })],
-      guideHint: 'Key 只保存在这个浏览器里，由浏览器直接发给模型接口（接口须允许本站跨域）。以后可以在右上角的「模型设置」里修改。',
+      guideHint: t('Key 只保存在这个浏览器里，由浏览器直接发给模型接口（接口须允许本站跨域）。以后可以在右上角的「模型设置」里修改。', 'Your key stays in this browser and goes straight to the model endpoint (which must allow this site cross-origin). You can change it later under Model settings (top right).'),
       ...(scripted ? {
         guideAction: {
-          label: scripted.label ?? '先看演示（不连模型）',
+          label: scripted.label ?? t('先看演示（不连模型）', 'Try the demo (no model needed)'),
           active: scriptedOn,
-          start: () => { localStorage.setItem(SCRIPTED_KEY, 'on'); chat.notice(scripted.notice ?? '演示模式：回复来自预设脚本，不连模型；技能调用、审批卡和页面联动都是真的。在「模型设置」填自己的 Key 即可换成真实模型。'); },
+          start: () => { localStorage.setItem(SCRIPTED_KEY, 'on'); chat.notice(scripted.notice ?? t('演示模式：回复来自预设脚本，不连模型；技能调用、审批卡和页面联动都是真的。在「模型设置」填自己的 Key 即可换成真实模型。', 'Demo mode: replies come from a script, not a model. The skill calls, approval cards and page updates are real. Add your own key under Model settings to switch to a real model.')); },
         },
       } : {}),
     },
-    historyNote: '只存在本浏览器，保留 30 天 / 最近 50 个',
+    historyNote: t('只存在本浏览器，保留 30 天 / 最近 50 个', 'Kept in this browser only: 30 days / last 50'),
     clearHistory: () => store.clear(),
     autoResume: () => whenPagesOnline(5000).then(() => true),
   });
@@ -203,14 +217,14 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
   });
   document.body.classList.toggle('embedded', plugins.some((p) => p.embedded));
   if (warning) chat.notice(warning, true);
-  if (scriptedOn()) chat.notice(scripted!.notice ?? '演示模式：回复来自预设脚本，不连模型。在「模型设置」填自己的 Key 即可换成真实模型。');
+  if (scriptedOn()) chat.notice(scripted!.notice ?? t('演示模式：回复来自预设脚本，不连模型。在「模型设置」填自己的 Key 即可换成真实模型。', 'Demo mode: replies come from a script, not a model. Add your own key under Model settings to switch to a real model.'));
 
   // ---------- 页面列表 + 调试调用 ----------
   const pagesEl = $('pages');
   function renderPages() {
     const pages = hub.list();
-    pagesEl.replaceChildren(...(pages.length ? pages.map(pageCard) : [h('p', { class: 'hint', textContent: panelMode ? '正在连接所在页面…' : '还没有连接业务页。在上方填地址，嵌入或用弹窗打开。' })]));
-    status.textContent = pages.length ? `${pages.length} 个页面在线` : '无页面';
+    pagesEl.replaceChildren(...(pages.length ? pages.map(pageCard) : [h('p', { class: 'hint', textContent: panelMode ? t('正在连接所在页面…', 'Connecting to this page…') : t('还没有连接业务页。在上方填地址，嵌入或用弹窗打开。', 'No business page connected. Enter a URL above, then embed it or open it in a popup.') })]));
+    status.textContent = pages.length ? t(`${pages.length} 个页面在线`, `${pages.length} page(s) online`) : t('无页面', 'No pages');
     // MindWire 浮层嵌着我们：标题栏给一个「收起」，由页面收起面板
     const host = pages.find((p) => p.channel === 'parent' && p.info.shell);
     collapse.hidden = !host;
@@ -225,35 +239,35 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
   }
   let lastLook = '';
   function pageCard(page: PageConn) {
-    const select = h('select', {}, ...(page.tools?.tools ?? []).map((t) => h('option', { value: t.name, textContent: t.title ? `${t.name} · ${t.title}` : t.name })));
+    const select = h('select', {}, ...(page.tools?.tools ?? []).map((tool) => h('option', { value: tool.name, textContent: tool.title ? `${tool.name} · ${tool.title}` : tool.name })));
     const args = h('textarea', { rows: 3, spellcheck: false, value: '{"action": ""}' });
     const out = h('pre', { class: 'out' });
-    const run = h('button', { textContent: '调用' });
+    const run = h('button', { textContent: t('调用', 'Call') });
     run.onclick = async () => {
       out.textContent = '…';
       try { out.textContent = JSON.stringify(await hub.invoke(page.key, select.value, JSON.parse(args.value || '{}')), null, 1); }
-      catch (e) { out.textContent = '错误：' + (e as Error).message; }
+      catch (e) { out.textContent = t('错误：', 'Error: ') + (e as Error).message; }
     };
-    const close = h('button', { class: 'quiet', textContent: page.channel === 'iframe' ? '移除' : page.channel === 'popup' ? '关闭' : '' });
+    const close = h('button', { class: 'quiet', textContent: page.channel === 'iframe' ? t('移除', 'Remove') : page.channel === 'popup' ? t('关闭', 'Close') : '' });
     close.hidden = page.channel === 'parent' || page.channel === 'opener';
     close.onclick = () => hub.close(page.key);
-    const refresh = h('button', { class: 'quiet', textContent: '刷新技能' });
-    refresh.onclick = () => void hub.listTools(page.key).catch((e) => { out.textContent = '错误：' + e.message; });
+    const refresh = h('button', { class: 'quiet', textContent: t('刷新技能', 'Refresh skills') });
+    refresh.onclick = () => void hub.listTools(page.key).catch((e) => { out.textContent = t('错误：', 'Error: ') + e.message; });
     // 和智能体看到的一致：哪些技能收起了（要 page_open）、页面上报了什么状态
     const defs = page.tools?.tools ?? [];
     const { collapsed } = splitTools(defs, page.tools?.domains as DomainInfo[] | undefined, new Set(), profile.expandLimit ?? EXPAND_LIMIT);
-    const folded = new Set(collapsed.map((t) => t.name));
+    const folded = new Set(collapsed.map((tool) => tool.name));
     const state = page.tools?.state as PageState | undefined;
     const tag = (text: string, title: string) => h('small', { class: 'tag', textContent: text, title });
     return h('details', { class: 'page', open: !panelMode },
       h('summary', {}, h('b', { textContent: page.key }), ` ${page.info.title || page.info.url} `, h('small', { textContent: `${page.channel} · ${page.origin}` })),
-      ...(folded.size ? [h('p', { class: 'hint', textContent: `${defs.length} 个技能，超过 ${profile.expandLimit ?? EXPAND_LIMIT} 个：标「收起」的默认不展开，智能体用 page_open 打开后再用` })] : []),
-      h('ul', {}, ...defs.map((t) => h('li', {},
-        h('code', { textContent: t.name }), ' ',
-        ...(t.domains?.length ? [tag(t.domains.join(','), '所属领域'), ' '] : []),
-        ...(folded.has(t.name) ? [tag('收起', '默认不展开，智能体用 page_open 打开'), ' '] : []),
-        t.description.split('\n')[0]!))),
-      ...(state ? [h('details', { class: 'state' }, h('summary', { textContent: '页面状态（每轮附给模型）' }), h('pre', { class: 'out', textContent: JSON.stringify(state, null, 1) }))] : []),
+      ...(folded.size ? [h('p', { class: 'hint', textContent: t(`${defs.length} 个技能，超过 ${profile.expandLimit ?? EXPAND_LIMIT} 个：标「收起」的默认不展开，智能体用 page_open 打开后再用`, `${defs.length} skills, more than ${profile.expandLimit ?? EXPAND_LIMIT}: those marked folded are hidden until the agent opens them with page_open`) })] : []),
+      h('ul', {}, ...defs.map((tool) => h('li', {},
+        h('code', { textContent: tool.name }), ' ',
+        ...(tool.domains?.length ? [tag(tool.domains.join(','), t('所属领域', 'Domain')), ' '] : []),
+        ...(folded.has(tool.name) ? [tag(t('收起', 'folded'), t('默认不展开，智能体用 page_open 打开', 'Hidden by default; the agent opens it with page_open')), ' '] : []),
+        tool.description.split('\n')[0]!))),
+      ...(state ? [h('details', { class: 'state' }, h('summary', { textContent: t('页面状态（每轮附给模型）', 'Page state (sent to the model each turn)') }), h('pre', { class: 'out', textContent: JSON.stringify(state, null, 1) }))] : []),
       h('div', { class: 'debug' }, select, args, h('div', { class: 'row' }, run, refresh, close), out));
   }
   hub.addEventListener('change', renderPages);
@@ -309,7 +323,7 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
     document.body.className = 'blocked';
     document.body.replaceChildren(h('div', { class: 'mw-blocked', role: 'alert' },
       h('h2', { textContent: title }), h('p', { textContent: text }),
-      ...(retry ? [h('button', { type: 'button', textContent: '重新检测', onclick: retry })] : [])));
+      ...(retry ? [h('button', { type: 'button', textContent: t('重新检测', 'Check again'), onclick: retry })] : [])));
   };
   const probe = (timeout?: number) => {
     const probed = probeMode === 'off' ? Promise.resolve('ok' as const) : probeWebSecurity(timeout ? { timeout } : {});
@@ -320,10 +334,10 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
       }
       console.warn(result === 'disabled' ? '[mindwire] 浏览器同源策略已失效' : result === 'cors' ? '[mindwire] 静态文件带跨域头，安全检测无法判断' : '[mindwire] 浏览器安全检测没有完成');
       const text = result === 'disabled' ? PROBE_BLOCKED : result === 'cors' ? PROBE_CORS : PROBE_UNKNOWN;
-      if (probeMode === 'warn') { chat.notice(text.replace(/不提供服务|暂不提供服务/, '不应使用'), true); return boot(); }
-      if (result === 'disabled') return refuse('无法在此浏览器中使用', PROBE_BLOCKED);
-      if (result === 'cors') return refuse('部署配置有问题', PROBE_CORS);
-      refuse('无法确认浏览器的安全状态', PROBE_UNKNOWN, () => { refuse('正在重新检测…', '请稍候。'); probe(8000); });
+      if (probeMode === 'warn') { chat.notice(text.replace(/暂不提供服务|不提供服务/, '不应使用').replace('the agent is not available', 'the agent should not be used'), true); return boot(); }
+      if (result === 'disabled') return refuse(t('无法在此浏览器中使用', 'Cannot run in this browser'), PROBE_BLOCKED);
+      if (result === 'cors') return refuse(t('部署配置有问题', 'Deployment misconfigured'), PROBE_CORS);
+      refuse(t('无法确认浏览器的安全状态', 'Cannot verify browser security'), PROBE_UNKNOWN, () => { refuse(t('正在重新检测…', 'Checking again…'), t('请稍候。', 'One moment.')); probe(8000); });
     });
   };
   probe();

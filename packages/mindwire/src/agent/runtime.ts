@@ -15,6 +15,7 @@ import * as store from './store.ts';
 import { summarizeContext, type SummaryOptions } from './summary.ts';
 import { pageContext, pageTools } from './tools.ts';
 import { Trimmer, budget, estimate, type Stash } from './trim.ts';
+import { t } from '../core/i18n.ts';
 
 /** 刚被打断多久以内、且没有结果未知的调用，才自动续跑。 */
 export const AUTO_RESUME_MS = 60_000;
@@ -165,7 +166,7 @@ export class AgentRuntime<S extends models.Settings = models.Settings> {
   async send(input: string | AgentMessage): Promise<'run' | 'steer'> {
     const message = typeof input === 'string' ? { role: 'user', content: [{ type: 'text', text: input }], timestamp: Date.now() } as AgentMessage : input;
     if (this.streaming) { this.queued.add(message); this.agent.steer(message); this.emit({ type: 'steer', message }); return 'steer'; }
-    if (this.busy) throw new Error('智能体正在运行或整理上下文');
+    if (this.busy) throw new Error(t('智能体正在运行或整理上下文', 'The agent is running or compacting'));
     await this.run(message);
     return 'run';
   }
@@ -180,7 +181,7 @@ export class AgentRuntime<S extends models.Settings = models.Settings> {
     if (this.busy || !this.failed) return;
     while (failedLast(this.agent.state.messages)) this.agent.state.messages = this.agent.state.messages.slice(0, -1);
     const last = this.agent.state.messages.at(-1) as any;
-    if (!last || last.role === 'assistant') throw new Error('没有可以接着重试的消息，请重新发送。');
+    if (!last || last.role === 'assistant') throw new Error(t('没有可以接着重试的消息，请重新发送。', 'Nothing to retry; send your message again.'));
     await this.run();
   }
 
@@ -196,7 +197,7 @@ export class AgentRuntime<S extends models.Settings = models.Settings> {
 
   /** 一轮：有 message 就是新消息，没有就接着跑。返回本轮结果，同时发 run_end 事件。 */
   async run(message?: AgentMessage): Promise<RunResult> {
-    if (this.busy) throw new Error('智能体正在运行或整理上下文');
+    if (this.busy) throw new Error(t('智能体正在运行或整理上下文', 'The agent is running or compacting'));
     this.running = true;
     this.lengthGuard.reset();
     this.offered = [];
@@ -302,8 +303,8 @@ export class AgentRuntime<S extends models.Settings = models.Settings> {
    * 原会话完整保留；整理后不自动续跑。失败或取消就留在原会话。abort() 可取消。
    */
   async compact(options: Pick<SummaryOptions, 'stream' | 'timeoutMs'> = {}): Promise<CompactResult> {
-    if (this.busy) throw new Error('智能体正在运行或整理上下文');
-    if (!this.agent.state.messages.length) throw new Error('当前还没有需要整理的对话');
+    if (this.busy) throw new Error(t('智能体正在运行或整理上下文', 'The agent is running or compacting'));
+    if (!this.agent.state.messages.length) throw new Error(t('当前还没有需要整理的对话', 'Nothing to compact yet'));
     const controller = new AbortController();
     this.compacting = controller;
     const messages = structuredClone(this.agent.state.messages) as AgentMessage[];

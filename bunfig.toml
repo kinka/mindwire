@@ -1,0 +1,3 @@
+[test]
+# 现有测试断言的是中文文案：测试环境固定中文界面（bun 里没有 navigator.language，默认会落到英文）
+preload = ["./packages/mindwire/test/setup.ts"]
