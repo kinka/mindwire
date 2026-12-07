@@ -17,7 +17,7 @@ Most "AI operates the web" approaches look at screenshots and simulate clicks. M
 
 The [live demo](https://kinka.github.io/mindwire/) runs without an API key: pick "Try the demo (no model needed)" and a scripted model drives the real skill calls, approval card and page updates. Put in your own key to use a real model.
 
-The UI (panel, console, approval cards) speaks English and Chinese and follows the browser language; force one with `?lang=en|zh` or `init({ lang })`. The integration guide and the security write-ups are in Chinese for now.
+The UI (panel, console, approval cards) speaks English and Chinese and follows the browser language; force one with `?lang=en|zh` or `init({ lang })`. There is an [integration guide in English](https://kinka.github.io/mindwire/guide/en.html); the longer security write-ups are in Chinese for now.
 
 ## Why front-end only
 

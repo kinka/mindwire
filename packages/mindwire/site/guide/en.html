@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Integration guide · MindWire</title>
+  <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="alternate" hreflang="zh-CN" href="./">
+  <link rel="stylesheet" href="guide.css">
+  <script type="module" src="guide.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <a class="wordmark" href="../?lang=en"><img src="../icon.svg" width="28" height="28" alt="">MindWire</a>
+    <nav aria-label="Quick links"><a href="../?lang=en">Console</a><a href="../demo/?lang=en">Tickets demo ↗</a><a href="./?lang=zh" hreflang="zh-CN" lang="zh-CN">中文</a></nav>
+  </header>
+  <main>
+    <header class="intro">
+      <p class="eyebrow">Developer guide</p>
+      <h1>Let the agent understand<br>your web app<span>.</span></h1>
+      <div>
+        <p>Declare a few “page skills” on a web page, and the agent can read the page's data, or act on it once the user approves. No relay server to deploy.</p>
+        <a class="primary" href="../demo/?lang=en">Open the tickets demo ↗</a>
+      </div>
+    </header>
+    <section class="step" aria-labelledby="try">
+      <span class="index" aria-hidden="true">01</span>
+      <div>
+        <h2 id="try">Try it first</h2>
+        <p>Open the tickets page, click “Agent”, and ask “Which tickets are open?”. Then try “Create a P2 ticket titled ‘Check export’”: this time an approval card shows up first, and nothing is written until you confirm. Then try “Fill in a P1 ticket titled ‘Logs go missing’, don't submit it”: the agent only fills in the form on the page and you click Submit yourself. Click a row and say “close this one”: the agent knows which ticket you mean from the page state. The demo only changes sample data in this browser.</p>
+        <p>No API key? Pick “Try the demo (no model needed)” in the panel: a scripted model drives the real skill calls and approval cards. To use a real model, fill in an endpoint and key under “Model settings”.</p>
+      </div>
+    </section>
+    <section class="step" aria-labelledby="quickstart">
+      <span class="index" aria-hidden="true">02</span>
+      <div>
+        <h2 id="quickstart">No npm: add the SDK with a script tag</h2>
+        <p>Put this line in an existing page and call <code>MindWire.init({ bizId, skills })</code> once it has loaded. No bundling, and no need to host the SDK yourself.</p>
+        <div class="code-card">
+          <div class="code-head"><span>Script tag · this deployment</span><button type="button" data-copy="script-code" disabled>Copy</button></div>
+          <pre tabindex="0"><code id="script-code">Building the SDK URL for this deployment…</code></pre>
+        </div>
+        <p>Want a complete example first? Save the HTML below and open it through a web server (not <code>file://</code>). Open the agent from the floating button to list or create tickets; the sample data resets on reload.</p>
+        <div class="code-card">
+          <div class="code-head"><span>HTML · reads and an approved write</span><button type="button" data-copy="html-code" disabled>Copy HTML</button></div>
+          <pre tabindex="0"><code id="html-code">Building the SDK URL for this deployment…</code></pre>
+        </div>
+        <p class="small">The SDK URL in the examples comes from the domain and path you are visiting. Copied to another site, the page still connects to this MindWire deployment.</p>
+        <noscript><p>Enable JavaScript to generate examples that match this deployment's URL.</p></noscript>
+      </div>
+    </section>
+    <section class="step" aria-labelledby="integrate">
+      <span class="index" aria-hidden="true">03</span>
+      <div>
+        <h2 id="integrate">Add it to your project</h2>
+        <p>With npm, install <code>@kinka/mindwire</code>, export the <code>skills</code> array above from <code>skills.ts</code> (typed as <code>SkillDefinition[]</code>, imported from the same package path), and initialize as below. <code>agentUrl</code> is set explicitly because a bundled SDK cannot infer the console's address from its script tag.</p>
+        <div class="code-card">
+          <div class="code-head"><span>TypeScript · npm</span><button type="button" data-copy="npm-code" disabled>Copy</button></div>
+          <pre tabindex="0"><code id="npm-code">Building the console URL for this deployment…</code></pre>
+        </div>
+        <ul class="notes">
+          <li><strong>Permissions.</strong> Expose only the data the agent needs. Your backend still checks permissions on every write; the approval card does not replace server-side authorization.</li>
+          <li><strong>Origins.</strong> If the page and the console are on different origins, the deployment must add the page's origin to the console's allowlist (<code>--allow-origin</code>). If the page has a CSP, it must allow loading the SDK and framing the panel.</li>
+          <li><strong>Sessions.</strong> In a SPA, call <code>page.setContext({ pageId })</code> to switch conversations when the document changes. Don't initialize again on every render of the same page.</li>
+          <li><strong>Language.</strong> The panel follows the browser language (English or Chinese). Force one with <code>init({ lang: 'en' })</code>.</li>
+        </ul>
+      </div>
+    </section>
+    <section class="step" aria-labelledby="modules">
+      <span class="index" aria-hidden="true">04</span>
+      <div>
+        <h2 id="modules">Pages with many skills: register per module</h2>
+        <p>A page has one <code>bizId</code> and calls <code>init</code> once; calling <code>init</code> again returns the existing instance and ignores the new <code>skills</code>. <code>bizId</code> says which business app the page belongs to, and every skill on the page hangs under it.</p>
+        <p>When skills are spread across modules, let each module register its own with <code>addSkills</code> and call the function it returns on unmount. <code>addSkills</code> doesn't need the return value of <code>init</code>, and calls made before <code>init</code> are queued.</p>
+        <div class="code-card">
+          <div class="code-head"><span>TypeScript · per-module registration</span><button type="button" data-copy="modules-code" disabled>Copy</button></div>
+          <pre tabindex="0"><code id="modules-code">Building the console URL for this deployment…</code></pre>
+        </div>
+        <ul class="notes">
+          <li><strong>When it applies.</strong> The agent re-reads the skill list before each turn, so registering or unregistering takes effect from the next turn.</li>
+          <li><strong>Names.</strong> Skill ids must be unique on a page; a duplicate throws. Prefix them by module, such as <code>order-detail</code> and <code>order-refund</code>.</li>
+          <li><strong>Granularity.</strong> Each skill becomes one tool for the agent, with all its actions in the description. Register only skills the current screen can use; related operations as actions of one skill cost less context than many small skills.</li>
+          <li><strong>Owner.</strong> <code>addSkills(skills, { owner: 'OrderDetail' })</code> records which module registered them, and an id clash names it in the error.</li>
+        </ul>
+      </div>
+    </section>
+    <section class="step" aria-labelledby="scale">
+      <span class="index" aria-hidden="true">05</span>
+      <div>
+        <h2 id="scale">Help the agent read the page: availability, state, domains</h2>
+        <p>With many skills the agent picks the wrong tool more often, and every turn carries more context. The three fields below are optional; add them as needed.</p>
+        <div class="code-card">
+          <div class="code-head"><span>TypeScript · available / state / domains</span><button type="button" data-copy="scale-code" disabled>Copy</button></div>
+          <pre tabindex="0"><code id="scale-code">Building the console URL for this deployment…</code></pre>
+        </div>
+        <ul class="notes">
+          <li><strong>available: usable right now?</strong> Skills and actions can both have it. <code>false</code> hides it from the agent; a string shows it as unavailable with that reason, and calls are refused. It is evaluated on every listing and every call.</li>
+          <li><strong>state: what the page shows now.</strong> Short facts such as the current route, the selected record and the filters. The agent reads it at the start of each turn, so “this order” or “the current page” resolve correctly. It is not shown in the UI and is cut off past 4000 characters.</li>
+          <li><strong>domains: skill groups.</strong> Past 12 skills on a page, the agent only expands skills without a domain; the rest collapse into a catalog by domain and open on demand. Without domains, every skill collapses to its name.</li>
+          <li><strong>Debugging.</strong> Run <code>MindWire.skills()</code> in the page's browser console to see who registered each skill, its domain, and whether it is available. The page cards on the console home also show collapsed skills and the reported state.</li>
+        </ul>
+      </div>
+    </section>
+    <section class="step" aria-labelledby="security">
+      <span class="index" aria-hidden="true">06</span>
+      <div>
+        <h2 id="security">Security model, in short</h2>
+        <ul class="notes">
+          <li><strong>No new capability.</strong> The agent can only call skills the page registered: no shell, no files, no arbitrary requests.</li>
+          <li><strong>No new privilege.</strong> Skills run with the user's own session and your backend authorizes as usual; the agent holds no service account or token.</li>
+          <li><strong>Writes need a click.</strong> Every <code>sideEffect: 'write'</code> call shows an approval card, is rate-limited in the page (10 per minute by default), and carries <code>x-mindwire-source: agent</code> so the backend can narrow permissions or audit.</li>
+          <li><strong>No new server.</strong> The server only serves static files; model requests go from the browser to your model gateway, which is where model and audit policy belongs.</li>
+        </ul>
+        <p class="small">The longer security write-ups (architecture and trust boundaries, comparison with desktop agents, Q&amp;A) are in Chinese for now: <a href="security/security-architecture.html">architecture</a> · <a href="security/security-comparison.html">comparison</a> · <a href="security/security-governance.html">Q&amp;A</a>.</p>
+      </div>
+    </section>
+  </main>
+  <footer><a href="../?lang=en">Back to the console</a><span>MindWire / Integration guide</span></footer>
+  <p class="copy-status" role="status" aria-live="polite" id="copy-status"></p>
+</body>
+</html>

@@ -1,7 +1,7 @@
 // 站点首页入口：控制台顶层页面左栏的「接入指南 / 工单 Demo / 安全说明」和「它是怎么工作的」演示卡片。
 // 只在顶层页面挂（业务页浮层里的控制台不显示）；样式在 guide/entry.css。
 import { mountFlow } from './flow.ts';
-import { t } from '../src/core/i18n.ts';
+import { lang, t } from '../src/core/i18n.ts';
 
 export type EntryOptions = {
   /** 接入指南目录，默认 console.js 旁的 guide/（安全说明在 guide/security/） */
@@ -35,8 +35,8 @@ export function mountEntry(options: EntryOptions = {}): void {
   description.textContent = t('一行引入 SDK，复制代码就能跑通第一个页面技能。', 'One script tag and a few lines of code give you your first page skill.');
   const guide = document.createElement('a');
   guide.className = 'guide-entry-primary';
-  guide.href = guideUrl.href;
-  guide.textContent = t('查看接入指南 →', 'Integration guide (Chinese) →');
+  guide.href = lang() === 'zh' ? guideUrl.href : new URL('en.html', guideUrl).href;
+  guide.textContent = t('查看接入指南 →', 'Integration guide →');
   const demo = document.createElement('a');
   demo.href = demoUrl.href;
   demo.textContent = t('体验工单 Demo', 'Try the tickets demo');

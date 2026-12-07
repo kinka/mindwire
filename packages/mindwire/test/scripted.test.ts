@@ -28,6 +28,8 @@ describe('scripted demo model', () => {
   test('drives the page UI: fill the form without submitting, select a row, close "this one"', () => {
     expect(plan(ask('帮我填一张标题为『日志丢失』的 P1 工单，先别提交')).call).toEqual({ name: 'tickets__view', arguments: { action: 'fill', params: { title: '日志丢失', priority: 'P1' } } });
     expect(plan(ask('Draft a ticket titled "Logs go missing"')).call?.arguments).toEqual({ action: 'fill', params: { title: 'Logs go missing' } });
+    expect(plan(ask('Fill in a P1 ticket titled ‘Logs go missing’, don’t submit it')).call?.arguments).toEqual({ action: 'fill', params: { title: 'Logs go missing', priority: 'P1' } });
+    expect(plan(ask('Create a P2 ticket titled ‘Check export’')).call?.arguments).toEqual({ action: 'create', params: { title: 'Check export', priority: 'P2' } });
     expect(plan(ask('打开 T-102')).call).toEqual({ name: 'tickets__view', arguments: { action: 'select', params: { id: 'T-102' } } });
     const selected = JSON.stringify({ page: { view: 'list', selected: { id: 'T-102', title: 'x' } } });
     expect(plan(ask('关闭这张', [], true, selected)).call?.arguments).toEqual({ action: 'close', params: { id: 'T-102' } });

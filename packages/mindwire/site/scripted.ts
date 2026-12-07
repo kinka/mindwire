@@ -20,7 +20,7 @@ const firstText = (content: unknown): string => typeof content === 'string' ? co
 function parse(text: string): unknown { try { return JSON.parse(text); } catch { return undefined; } }
 
 function titleOf(text: string): string | undefined {
-  const quoted = /[『「“"']([^』」”"']{1,80})[』」”"']/.exec(text)?.[1];
+  const quoted = /[『「“‘"']([^』」”’"']{1,80})[』」”’"']/.exec(text)?.[1];
   if (quoted) return quoted.trim();
   return /(?:titled|called|标题为|标题是|叫)\s*[:：]?\s*(.{1,80}?)(?:[，,。.]|的\s*P\d|$)/i.exec(text)?.[1]?.trim();
 }
