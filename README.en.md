@@ -127,6 +127,9 @@ Longer write-ups (in Chinese) live in [`packages/mindwire/site/security/`](packa
 ## Related
 
 - **WebMCP** (`navigator.modelContext`) is a browser proposal for the same idea: pages exposing tools to agents. MindWire works today in every modern browser and adds the in-page agent, approval cards and cross-page resume. A WebMCP adapter (wrapping tools registered with `registerTool` as a MindWire executor) is on the roadmap.
+- **CopilotKit** is the best-known open-source framework for in-app copilots, with frontend tools, shared state, human-in-the-loop and generative UI. The two differ in where the agent lives and who owns it:
+  - CopilotKit's agent runs behind a server-side runtime (`CopilotRuntime`, model keys on your server), and each app embeds its own copilot through framework components (React first). It is a good fit when the agent is part of one product and you want rich generative UI.
+  - MindWire's agent runs in the browser and talks to pages over `postMessage`: no runtime to deploy, the server only serves static files. A page integrates with one script tag and no framework, and one agent can work across several business pages on different origins, each of which decides which agents may connect. Every write is approved per call and rate-limited inside the page. Pages are reachable from remote MCP clients through PageWire.
 - **Computer use / browser automation** agents work on any site without integration; MindWire needs a few lines in the page, in exchange for calls that are fast, exact and scoped to what the page allows.
 
 ## Develop
