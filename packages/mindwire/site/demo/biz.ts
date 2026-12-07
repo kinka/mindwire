@@ -1,10 +1,11 @@
-// 演示业务页「工单台」：一个普通的业务前端，只加载智能体那边的 page-sdk.js（见 biz.html），
+// 演示业务页「工单台」：一个普通的业务前端，只加载智能体那边的 page-sdk.js（见 index.html），
 // 调一次 MindWire.init 就完成接入：协议、悬浮按钮、面板、跳转续跑、审批卡都由 SDK 负责。
 // 这里只有 import type，打出来的 biz.js 里不含任何 MindWire 代码。
-import type { ActionResult, ConfirmOutcome, InitOptions, MindWirePage, SkillDefinition } from '@kinka/mindwire/page';
+import type { ActionResult, ConfirmOutcome, InitOptions, MindWirePage, SkillDefinition } from '../../src/page/index.ts';
 import { load, save, setFilter, snapshot, summary, view, type Filter, type Ticket } from './tickets.ts';
 
-// 允许哪些智能体连本页：MindWire 自己（面板）之外，本地还放行别的应用的智能体面板（见 serve.ts 的 EXTRA_ORIGINS）
+// 允许哪些智能体连本页：MindWire 自己（面板）之外，本地还放行别的应用的智能体面板（见 examples/tickets/serve.ts 的 EXTRA_ORIGINS）。
+// 由服务端生成的 config.js 给出：examples/tickets/serve.ts，或 mindwire-serve 挂载的演示目录
 declare const BIZ_CONFIG: { agentOrigins: string[] };
 declare const MindWire: { init(options: InitOptions): MindWirePage; notSubmitted(outcome: Exclude<ConfirmOutcome, 'confirmed'>): ActionResult };
 const notSubmitted = (outcome: Exclude<ConfirmOutcome, 'confirmed'>) => MindWire.notSubmitted(outcome);

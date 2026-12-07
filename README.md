@@ -34,7 +34,8 @@
 packages/mindwire/        @kinka/mindwire：技能规范（core）、页面 SDK、浏览器智能体运行时、对话面板与控制台
 packages/pagewire/        @kinka/pagewire：浏览器 connector，把页面技能接到 MCP 中继
 packages/pagewire-relay/  @kinka/pagewire-relay：MCP 中继服务（独立运行：pagewire-relay --port 8010）
-examples/tickets/         演示业务「工单台」+ 本地两 origin 的 dev 服务
+packages/mindwire/site/   站点：首页入口、接入指南、工单 Demo、安全说明（随 npm 包发布，buildSite 构建）
+examples/tickets/         本地两 origin 的 dev 服务（工单台源文件在 site/demo/）
 ```
 
 `@kinka/mindwire` 按子路径分层，每层都能单独用：
@@ -47,7 +48,8 @@ examples/tickets/         演示业务「工单台」+ 本地两 origin 的 dev 
 | `@kinka/mindwire/runtime` | 智能体运行时 `AgentRuntime`：模型直连（Anthropic Messages / OpenAI Responses / Chat Completions，或经宿主同源转发）、会话持久化（存储可替换）、跳转续跑、运行中补充消息、失败重试、上下文精简与整理摘要、输出超限止损、下一步按钮 | `@earendil-works/pi-agent-core`、`pi-ai`（peer） |
 | `@kinka/mindwire/chat` | 通用对话面板 `ChatPanel`（接在 AgentRuntime 上）：模型设置与首次引导、审批卡、历史、用量条，宿主用选项、钩子和插槽扩展；`ICONS` 是面板同款线性图标，宿主按钮用 `class="mw-icon"` + `data-tip` 得到同款提示气泡（`mw-icon-sm` 小号，`mw-tip-up` / `mw-tip-start` 调气泡方向） | 同上 |
 | `@kinka/mindwire/console` | 现成的智能体页面（控制台 / 浮层面板），基于 `chat`，支持插件 | 同上 |
-| `@kinka/mindwire/build` | 构建 `page-sdk.js`、`console.js`、`console.html` | Bun |
+| `@kinka/mindwire/build` | 构建 `page-sdk.js`、`console.js`、`console.html`；`buildSite` 构建整个站点 | Bun |
+| `@kinka/mindwire/site` | 站点首页入口 `mountEntry`（接入指南、工单 Demo、安全说明链接）、演示动画 `mountFlow` | 无 |
 | `mindwire-serve`（bin） | 部署用的静态服务 | Bun |
 
 ```sh
@@ -55,6 +57,7 @@ bun install
 bun run dev          # 智能体 http://localhost:5180/   page SDK http://localhost:5180/page-sdk.js
                      # 业务页 http://localhost:5181/（只加载一行 page-sdk.js）
                      # 用 http://127.0.0.1:5181/ 打开时，面板是真正的跨站 iframe
+bun run site         # 整个站点 http://127.0.0.1:5190/：控制台 + /demo/ 工单 Demo + /guide/ 接入指南
 bun test && bun run typecheck && bun run build
 ```
 
@@ -225,6 +228,19 @@ mindwire-serve --public-origin https://agents.example.com --base /mindwire \
   --dist ./dist --allow-origin https://crm.example.com --agents default,crm [--mount /demo/=./demo]
 ```
 
+整个站点（控制台 + 接入指南 + 工单 Demo + 安全说明）用 `buildSite`。自己的智能体照 `site/main.ts` 写入口：`mountEntry()` 之后 `startConsole`。
+
+```ts
+import { buildSite } from '@kinka/mindwire/build';
+await buildSite({ outdir: './dist', consoleEntry: './src/main.ts' });   // dist/www、dist/demo、dist/guide
+```
+
+```sh
+mindwire-serve --dist ./dist/www --mount /demo/=./dist/demo --mount /guide/=./dist/guide ...
+```
+
+指南里的 SDK 地址和控制台地址按浏览器实际访问的地址生成，换域名、换部署前缀不用改源码；npm 示例里的包名取本包 `package.json` 的 `name`。
+
 模型接口的默认值（用户没保存过设置时用，之后以用户自己的设置为准）：
 
 - `--llm-url` / `--llm-api` / `--llm-model`：建议的接口地址、协议、模型名，写进 `config.js` 的 `llm`；自己写控制台入口时直接给 `startConsole({ ..., llm: { baseUrl, api, model, loginAuth, loginUrl } })`。
@@ -281,6 +297,19 @@ pagewire-relay --port 8010            # MCP：/（配对码）、/discovery（�
 - 写操作照样要用户确认，默认审批卡弹在用户的页面上（`approval: 'page'`），也可以交给智能体客户端问用户（`'agent'`，MCP elicitation）、自定义或禁止；拒绝、超时、无法审批都不执行。审批期间中继会延长这次调用的超时，并给客户端发进度通知。
 - 中继的页面注册、绑定、在途调用都在进程内存里，单实例部署；浏览器 SDK 由中继托管在 `/pagewire.js`，说明页在 `/`。
 - 详见 [`packages/pagewire`](packages/pagewire/README.md) 和 [`packages/pagewire-relay`](packages/pagewire-relay/README.md)。
+
+| | PageWire（`@kinka/pagewire` + `@kinka/pagewire-relay`） | MindWire |
+|---|---|---|
+| agent 在哪 | 远端：Claude CLI、任意 MCP client | 同一浏览器：pi-agent-core 在页面里跑 |
+| 页面 ⇄ agent | 页面 SSE `/wire/events` + POST `/wire/results` ⇄ 中继 ⇄ MCP | `window.postMessage`，经窗口引用直达 |
+| 路由 / 寻址 | pageId + pageToken，Paired / Discovery / Bound 三种模式 | 窗口引用本身就是寻址；页面句柄 = bizId（同业务多页加 `-2`） |
+| 信任根 | 服务端签发的 pageToken、配对码、binding key | 窗口结构关系（parent / opener / 自己嵌的 iframe）+ 双向 origin 白名单 |
+| 执行契约 | `listTools({domain})` / `invoke({tool,args})`，工具描述对齐 WebMCP | **完全相同**。多传一个 `signal` 和 `confirm` |
+| 工具形状 | 回环桥只能静态暴露 `list_tools` / `invoke` 两个工具 | 每轮开始前拉最新清单，**直接按技能展开**（`<page>__<skill>` + action enum） |
+| 写审批 | 默认弹在用户的页面上，也可交给 MCP 客户端问用户 | 审批卡发回发起调用的 agent 窗口。3 秒内没收到 ack 就不执行（fail-closed） |
+| 模型 key | 在服务端 | 在用户浏览器（sessionStorage，可选 localStorage） |
+
+执行契约没有变，所以一份 `Executor` 两边都能挂：`@kinka/pagewire` 的 Executor 模式和 MindWire 的 `exposePage({ executor })` 用同一个实现。
 
 ## 三种拓扑
 
@@ -353,6 +382,8 @@ C 面板：业务页 ──iframe──▶ agent 页（侧栏）    MindWire.ini
 - 浏览器里的这些控制防的是第三方（恶意站点、注入的脚本、提示词注入），挡不住用户自己改浏览器。要对用户本人生效的管控（可用模型、敏感数据、审计）放在服务端：模型网关、MCP 代理、网络出口；业务权限始终由业务后端鉴权。
 - MCP 工具的描述和返回内容都来自外部服务器，工具描述里注明「只作资料」；写类工具默认先确认。只启用你信任的服务器。
 - 主要残余风险：被授权的业务页本身被 XSS 攻破后，可以冒充页面给智能体回假数据。这属于页面自身的安全问题。
+
+更完整的说明在 [`packages/mindwire/site/security/`](packages/mindwire/site/security/)（站点里是 `/guide/security/`）：架构与信任边界、与 WorkBuddy 的安全模型对比、安全问答与统一管控方案。
 
 ## 测试
 

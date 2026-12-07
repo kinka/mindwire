@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>MindWire 与 WorkBuddy 安全模型对比</title>
+<style>
+  :root {
+    --ink   : #1d2a24;
+    --muted : #5d6d65;
+    --line  : #d5ddd8;
+    --mw    : #2f6db5;
+    --wb    : #7a4fb0;
+    --good  : #1f6b45;
+    --warn  : #a8461a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin     : 0;
+    background : #fff;
+    color      : var(--ink);
+    font       : 14px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  #page { width: 1600px; margin: 0 auto; padding: 26px 30px 30px; }
+  h1 { margin: 0; font-size: 24px; }
+  .sub { color: var(--muted); margin: 4px 0 22px; }
+  h2 { margin: 26px 0 10px; font-size: 17px; }
+  code { font: 12.5px ui-monospace, Menlo, monospace; color: var(--muted); }
+
+  /* 核心论点 */
+  .thesis {
+    padding       : 14px 18px;
+    border-left   : 5px solid var(--ink);
+    background    : #f5f7f6;
+    border-radius : 0 10px 10px 0;
+    font-size     : 15px;
+  }
+  .thesis b { font-size: 16px; }
+
+  /* 两种模型 */
+  .models { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 18px; }
+  .model {
+    border        : 1.5px solid;
+    border-radius : 12px;
+    padding       : 14px 18px 16px;
+  }
+  .model h3 { margin: 0 0 2px; font-size: 16px; }
+  .model .tag { color: var(--muted); font-size: 13px; }
+  .m-wb { border-color: var(--wb); background: #faf7fd; }
+  .m-wb h3 { color: var(--wb); }
+  .m-mw { border-color: var(--mw); background: #f5f9fe; }
+  .m-mw h3 { color: var(--mw); }
+
+  .rings { display: flex; align-items: center; gap: 18px; margin-top: 12px; }
+  .ring-wrap { flex: 0 0 250px; height: 170px; position: relative; }
+  .ring {
+    position      : absolute;
+    border-radius : 12px;
+    display       : flex;
+    align-items   : flex-start;
+    justify-content: center;
+    font-size     : 12px;
+    padding-top   : 4px;
+  }
+  .rings ul { margin: 0; padding-left: 18px; }
+  .rings li { margin: 3px 0; }
+
+  /* 对比表 */
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; background: #fafbfa; }
+  td:first-child { width: 150px; font-weight: 600; }
+  td:nth-child(2), td:nth-child(3) { width: 600px; }
+  th.wb { color: var(--wb); }
+  th.mw { color: var(--mw); }
+  .lack { color: var(--warn); }
+  .na   { color: var(--muted); }
+
+  /* 下半部分两栏 */
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 6px; }
+  .card {
+    border        : 1.5px solid;
+    border-radius : 12px;
+    padding       : 12px 18px 14px;
+  }
+  .card h2 { margin: 0 0 6px; }
+  .card ol, .card ul { margin: 0; padding-left: 20px; }
+  .card li { margin: 5px 0; }
+  .c-good { border-color: var(--good); background: #f3faf6; }
+  .c-good h2 { color: var(--good); }
+  .c-warn { border-color: var(--warn); background: #fdf5f0; }
+  .c-warn h2 { color: var(--warn); }
+  .pri { display: inline-block; padding: 0 6px; margin-right: 4px; border-radius: 4px; font-size: 12px; color: #fff; background: var(--warn); }
+  .pri.p2 { background: #c98a3a; }
+  .pri.done { background: var(--good); }
+  .done-text { color: var(--good); }
+  .src { margin-top: 16px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="page">
+  <h1>MindWire 与 WorkBuddy 安全模型对比</h1>
+  <div class="sub">两类智能体能碰到的东西不同，安全控制也放在不同位置</div>
+
+  <div class="thesis">
+    <b>WorkBuddy 是桌面智能体，默认就拥有和用户一样的系统能力，所以需要一个强沙箱来"做减法"；MindWire 的智能体默认什么都做不了，能力只来自业务页显式登记的技能，是"做加法"。</b><br>
+    MindWire 的智能体没有 shell、文件系统和任意网络访问，因此评估重点在于：技能清单是否最小、写操作是否确认、部署是否保持独立域名。
+  </div>
+
+  <div class="models">
+    <div class="model m-wb">
+      <h3>WorkBuddy：默认全能力，沙箱做减法</h3>
+      <div class="tag">桌面客户端 · 本地 shell / 文件 / 网络 / 系统自动化</div>
+      <div class="rings">
+        <div class="ring-wrap">
+          <div class="ring" style="inset:0; background:#efe6f8; border:1.5px solid var(--wb);">用户的整台电脑（shell、全部文件、网络）</div>
+          <div class="ring" style="inset:34px 26px 14px; background:#fff; border:1.5px dashed var(--wb);">原生沙箱：限制在工作空间</div>
+          <div class="ring" style="inset:76px 60px 26px; background:#f6f0fb; border:1.5px solid var(--wb);">高危操作逐次确认</div>
+        </div>
+        <ul>
+          <li>智能体能执行任意命令、读写本地文件</li>
+          <li>风险来自"它能做的太多"，所以靠沙箱、黑白名单、意图识别往回收</li>
+          <li>用户可一键"允许完全访问"，所有确认全部关闭</li>
+        </ul>
+      </div>
+    </div>
+    <div class="model m-mw">
+      <h3>MindWire：默认零能力，技能清单做加法</h3>
+      <div class="tag">浏览器内 · 只能调用业务页登记的技能</div>
+      <div class="rings">
+        <div class="ring-wrap">
+          <div class="ring" style="inset:0; background:#e8f0fa; border:1.5px solid var(--mw);">浏览器沙箱（同源策略、进程隔离）</div>
+          <div class="ring" style="inset:34px 26px 14px; background:#fff; border:1.5px dashed var(--mw);">业务页登记的技能（白名单）</div>
+          <div class="ring" style="inset:76px 60px 26px; background:#eef5fc; border:1.5px solid var(--mw);">写操作逐次确认</div>
+        </div>
+        <ul>
+          <li>没有 shell、没有文件系统、不能随意发请求</li>
+          <li>能做的事 = 业务页写好的技能函数，模型只能选和填参数</li>
+          <li>用户侧没有"完全访问"开关，写操作确认由接入方在技能里声明</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <h2>逐项对比</h2>
+  <table>
+    <tr><th>维度</th><th class="wb">WorkBuddy</th><th class="mw">MindWire</th></tr>
+    <tr><td>智能体能力来源</td><td>本地 shell、文件读写、外部程序、网络、系统自动化，外加技能和连接器</td><td>只有业务页用 <code>expose</code> 登记的技能函数，外加远程 MCP（可选，部署方可锁定列表）</td></tr>
+    <tr><td>隔离机制</td><td>客户端原生沙箱，在系统 API 层识别操作意图；文件读写和命令限制在工作空间内</td><td>浏览器自带沙箱（同源策略、站点隔离），由浏览器厂商维护；消息两端校验 origin 白名单和窗口关系</td></tr>
+    <tr><td>人工确认</td><td>写敏感路径、批量删除、执行命令、网络访问需确认；<b>可一键关闭全部确认</b></td><td>标记为写的技能每次调用都要确认，确认只认发起调用的窗口；<b>用户侧没有全局关闭开关</b>，接入方可对单个技能显式关闭；读操作不确认；写操作默认 1 分钟最多 10 次；远程 MCP 的审批级别由部署方锁定或用户自选</td></tr>
+    <tr><td>凭据保护</td><td>SSH 密钥、云凭据等路径默认受保护</td><td>技能在业务页内执行，智能体拿不到业务系统的 Cookie / Token；模型 API Key 可选存浏览器</td></tr>
+    <tr><td>误操作恢复</td><td>修改前自动备份，删除先进回收站，一轮改动可整体回滚</td><td class="na">不涉及本地文件；业务数据能否恢复取决于业务系统自身</td></tr>
+    <tr><td>网络出口控制</td><td>按域名配置允许 / 询问 / 拒绝，远程 HTTP 默认询问；MCP 连接同样受管控</td><td>响应头 CSP 的 <code>connect-src</code> 白名单：部署方用 <code>--allow-connect</code> 限定可连接的模型网关和 MCP 域名，浏览器强制执行；<span class="lack">只防页面被注入后外发，防不了用户本人，需配合网络层出口管控</span></td></tr>
+    <tr><td>提示注入</td><td>可选 AI 审查和工具返回注入检测（默认关闭）</td><td>页面返回可标记为不可信并提示模型；写操作确认兜底；<span class="lack">没有自动检测</span></td></tr>
+    <tr><td>敏感数据</td><td>本地识别输入、工具返回和外发数据中的敏感信息，按策略放行、加密或拒绝</td><td class="lack">没有脱敏，对话和技能返回会原样发给模型</td></tr>
+    <tr><td>审计</td><td>审计中心记录拦截 / 放行事件，可导出；管理员操作留日志</td><td class="lack">只有浏览器本地的对话记录，没有集中审计</td></tr>
+    <tr><td>集中管控</td><td>企业版：SSO、角色权限、管理员策略下发、技能上架审核</td><td>部署方控制允许的业务页、启用的智能体和 CSP，并可锁定模型接口和 MCP 列表；<span class="lack">按人员、角色的统一策略下发仍在规划（见《安全问答与统一管控》）</span></td></tr>
+    <tr><td>扩展能力的审核</td><td>技能和连接器上架前做风险文件检测、沙箱行为检测和开发者核验</td><td>技能由接入方在自己的页面代码里编写，随业务系统走代码评审</td></tr>
+  </table>
+
+  <div class="cols" style="margin-top:22px;">
+    <div class="card c-good">
+      <h2>MindWire 的安全边界从哪里来</h2>
+      <ol>
+        <li><b>高危能力本就不存在</b>：桌面智能体的沙箱需要拦截 <code>rm -rf</code>、越界写文件、随意外联等操作；MindWire 的智能体不具备这些能力，碰不到本地文件和 shell。</li>
+        <li><b>浏览器本身就是强沙箱</b>：同源策略和站点隔离由浏览器厂商维护，是经过长期攻防的成熟隔离层，强度不低于应用自己实现的沙箱。</li>
+        <li><b>智能体权限不超过用户</b>：技能用的是用户自己的登录态，业务后端照常鉴权，智能体做不了用户在页面上做不了的事。</li>
+        <li><b>确认无法被绕过提权</b>：能绕过写操作确认的只有业务页自己的脚本，而这段脚本本来就持有用户会话，绕过确认也拿不到额外权限。确认防的是"AI 自作主张"，不负责防业务页被入侵。</li>
+        <li><b>能力白名单比行为黑名单更稳</b>：桌面智能体需要判断一条命令是否危险；MindWire 只能调用事先写好、语义固定的函数，模型选不出清单以外的操作。</li>
+      </ol>
+    </div>
+    <div class="card c-warn">
+      <h2>可加强的地方与建议</h2>
+      <ul>
+        <li><span class="pri">高</span><b>隔离依赖独立域名</b>：架构上 MindWire 与业务页是不同 origin。如果部署时把两者挂在同一域名的不同路径下，浏览器不再隔离，同源脚本（含 XSS）能读 MindWire 的本地存储、直接操作其页面。要求独立域名部署。<span class="done-text">CSP 已补：只执行本站脚本。</span></li>
+        <li><span class="pri">高</span><b>读写标记靠接入方自觉</b>：只写函数不声明类型的技能默认按只读处理；写操作误标成读，或显式写了 <code>confirm: false</code>，都不会触发确认。建议把技能清单纳入代码评审，或改为默认按写处理、显式声明只读才免确认。</li>
+        <li><span class="pri p2">中</span><b>没有集中审计</b>：在模型网关记录每次请求与响应（含工具调用和结果），日志在服务端，用户删不掉。</li>
+        <li><span class="pri p2">中</span><b>数据直接发模型</b>：在模型网关转发前做敏感数据识别与脱敏；同时规定技能返回不含敏感字段。</li>
+        <li><span class="pri done">已补</span><b>远程 MCP 无管控</b>：<code>--allow-connect</code> 限定可连接的 MCP 域名，部署方可锁定 MCP 列表；后续再经 MCP 代理做按人授权与审计。</li>
+        <li><span class="pri done">已补</span><b>可被任意站点嵌入</b>：CSP <code>frame-ancestors</code> 只允许白名单业务页嵌入，防点击劫持。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="src">WorkBuddy 信息来源：WorkBuddy 官方文档《默认权限与安全沙箱》、《WorkBuddy 企业版安全白皮书》发布文（腾讯云开发者社区，2026-11-02）。</div>
+</div>
+</body>
+</html>

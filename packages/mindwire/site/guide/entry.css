@@ -1,0 +1,348 @@
+.guide-entry {
+  --entry-surface : #ecf3e9;
+  --entry-ink     : #162b22;
+  --entry-accent  : #205b41;
+  --entry-label   : #fff;
+  background      : var(--entry-surface);
+  color           : var(--entry-ink);
+  border          : 1px solid var(--entry-accent);
+  border-radius   : 8px;
+  padding         : 12px 14px;
+}
+.guide-entry h1 { margin: 0; font-size: 17px; }
+.guide-entry p { margin: 3px 0 10px; }
+.guide-entry-actions {
+  display     : flex;
+  align-items : center;
+  flex-wrap   : wrap;
+  gap         : 8px 14px;
+}
+.guide-entry a { color: var(--entry-accent); text-underline-offset: 3px; }
+.guide-entry a:focus-visible { outline: 2px solid var(--entry-accent); outline-offset: 3px; }
+.guide-entry .guide-entry-primary {
+  display         : inline-block;
+  padding         : 6px 12px;
+  border-radius   : 5px;
+  background      : var(--entry-accent);
+  color           : var(--entry-label);
+  font-weight     : 700;
+  text-decoration : none;
+}
+.guide-entry .guide-entry-primary:hover { text-decoration: underline; }
+.guide-entry .guide-entry-security {
+  margin      : 10px 0 0;
+  padding-top : 8px;
+  border-top  : 1px dashed var(--entry-accent);
+  font-size   : 12px;
+}
+@media (prefers-color-scheme: dark) {
+  .guide-entry {
+    --entry-surface : #192c23;
+    --entry-ink     : #e7f3e9;
+    --entry-accent  : #a2d5b6;
+    --entry-label   : #14251c;
+  }
+}
+
+/* ---------- 首页演示：MindWire ⇄ 页面 ---------- */
+.flow {
+  --flow-surface : #fbfcfa;
+  --flow-panel   : #fff;
+  --flow-ink     : #162b22;
+  --flow-muted   : #5f7268;
+  --flow-line    : #d5e0d7;
+  --flow-accent  : #205b41;
+  --flow-soft    : #e3efe6;
+  --flow-warm    : #b4541f;
+  --flow-warm-bg : #fbeee4;
+  --flow-mono    : ui-monospace, "SF Mono", Menlo, monospace;
+  margin-top     : 12px;
+  border         : 1px solid var(--flow-line);
+  border-radius  : 8px;
+  background     : var(--flow-surface);
+  color          : var(--flow-ink);
+  container-type : inline-size;
+}
+.flow-summary {
+  display     : flex;
+  align-items : baseline;
+  flex-wrap   : wrap;
+  gap         : 4px 10px;
+  padding     : 10px 14px;
+  cursor      : pointer;
+}
+.flow-summary b { font-size: 14px; }
+.flow-sub { color: var(--flow-muted); font-size: 12px; }
+.flow-modes {
+  display : flex;
+  gap     : 4px;
+  padding : 0 14px 8px;
+}
+.flow-mode {
+  padding       : 2px 10px;
+  border        : 1px solid var(--flow-line);
+  border-radius : 999px;
+  background    : transparent;
+  color         : var(--flow-muted);
+  font          : inherit;
+  font-size     : 12px;
+  cursor        : pointer;
+}
+.flow .flow-mode[aria-pressed="true"], #side .flow .flow-mode[aria-pressed="true"] { border-color: var(--flow-accent); background: var(--flow-accent); color: var(--flow-panel); }
+.flow-mode:focus-visible { outline: 2px solid var(--flow-accent); outline-offset: 2px; }
+.flow-stage {
+  height : 300px;
+  margin : 0 14px;
+}
+.flow-hostbody, .flow[data-mode="popup"] .flow-stage {
+  display               : grid;
+  grid-template-columns : minmax(0, 1fr) minmax(150px, .85fr) minmax(0, 1.15fr);
+  gap                   : 10px;
+}
+
+/* 浏览器窗口：标题栏 = 三个圆点 + 标题 + 地址 */
+.flow-winbar {
+  display       : flex;
+  align-items   : center;
+  gap           : 8px;
+  padding       : 6px 10px;
+  border-bottom : 1px solid var(--flow-line);
+  background    : var(--flow-soft);
+  font-size     : 11px;
+  font-weight   : 600;
+  white-space   : nowrap;
+}
+.flow-lights {
+  flex       : none;
+  width      : 30px;
+  height     : 8px;
+  background : radial-gradient(circle 4px at 4px 4px, var(--flow-line) 98%, transparent) 0 0 / 11px 8px repeat-x;
+}
+.flow-addr {
+  flex          : 1;
+  min-width     : 0;
+  overflow      : hidden;
+  text-overflow : ellipsis;
+  padding       : 1px 8px;
+  border-radius : 4px;
+  background    : var(--flow-panel);
+  font          : 400 10px var(--flow-mono);
+  color         : var(--flow-muted);
+}
+
+/* 嵌入：一个控制台窗口包住全部；业务页是里面的 iframe（虚线框，地址栏写着 <iframe src>） */
+.flow-host {
+  display        : flex;
+  flex-direction : column;
+  height         : 100%;
+  border         : 1px solid var(--flow-line);
+  border-radius  : 9px;
+  background     : var(--flow-surface);
+  box-shadow     : 0 10px 24px -16px rgb(0 0 0 / .4);
+  overflow       : hidden;
+}
+.flow-hostbody { flex: 1; min-height: 0; padding: 10px; }
+.flow[data-mode="embed"] .flow-chat > .flow-winbar { display: none; }
+.flow[data-mode="embed"] .flow-page { border: 1.5px dashed var(--flow-warm); box-shadow: inset 0 0 0 3px var(--flow-warm-bg); }
+.flow[data-mode="embed"] .flow-page .flow-winbar { background: var(--flow-warm-bg); }
+.flow[data-mode="embed"] .flow-page .flow-lights,
+.flow[data-mode="embed"] .flow-page .flow-wintitle { display: none; }
+.flow[data-mode="embed"] .flow-page .flow-addr { background: transparent; padding: 0; color: var(--flow-warm); font-weight: 600; }
+
+/* 弹窗：拆掉外层窗口，两个独立窗口并排，消息通道在两个窗口之间的空白处 */
+.flow[data-mode="popup"] .flow-host,
+.flow[data-mode="popup"] .flow-hostbody { display: contents; }
+.flow[data-mode="popup"] .flow-host > .flow-winbar { display: none; }
+.flow[data-mode="popup"] .flow-pane { border-radius: 9px; box-shadow: 0 10px 24px -16px rgb(0 0 0 / .4); }
+.flow[data-mode="popup"] .flow-page { margin-top: 14px; }
+.flow[data-mode="popup"] .flow-lane { background: transparent; border: 1px dashed var(--flow-line); }
+.flow-page { transition: opacity .4s, transform .4s, box-shadow .3s, border-color .3s, margin .3s; }
+.flow-page.flow-closed { opacity: 0; transform: translateY(10px) scale(.97); }
+.flow-pane {
+  display        : flex;
+  flex-direction : column;
+  min-height     : 0;
+  border         : 1px solid var(--flow-line);
+  border-radius  : 7px;
+  background     : var(--flow-panel);
+  overflow       : hidden;
+  transition     : box-shadow .3s, border-color .3s;
+}
+.flow-pane.flow-hit, .flow[data-mode] .flow-pane.flow-hit { border-color: var(--flow-accent); box-shadow: 0 0 0 3px var(--flow-soft); }
+.flow-pane-head, .flow-lane-head {
+  display       : flex;
+  align-items   : center;
+  gap           : 6px;
+  padding       : 5px 9px;
+  border-bottom : 1px solid var(--flow-line);
+  font-size     : 12px;
+  font-weight   : 600;
+}
+.flow-dot {
+  width         : 7px;
+  height        : 7px;
+  border-radius : 50%;
+  background    : var(--flow-accent);
+}
+.flow-page .flow-dot { background: var(--flow-warm); }
+
+/* 智能体窗口 */
+.flow-chat-body {
+  flex            : 1;
+  display         : flex;
+  flex-direction  : column;
+  justify-content : flex-end;
+  gap             : 6px;
+  padding         : 8px;
+  overflow        : hidden;
+  font-size       : 12px;
+}
+.flow-msg { max-width: 92%; padding: 5px 9px; border-radius: 9px; line-height: 1.45; animation: flow-in .35s ease-out; }
+.flow-user { align-self: flex-end; background: var(--flow-ink); color: var(--flow-panel); border-bottom-right-radius: 3px; }
+.flow-bot { align-self: flex-start; background: var(--flow-soft); }
+.flow-chip {
+  align-self    : flex-start;
+  padding       : 2px 8px;
+  border        : 1px solid var(--flow-line);
+  border-radius : 5px;
+  font          : 11px var(--flow-mono);
+  color         : var(--flow-muted);
+  animation     : flow-in .35s ease-out;
+}
+.flow-chip::before { content: "✓ "; color: var(--flow-accent); }
+.flow-chip.flow-running::before { content: "◌ "; color: var(--flow-warm); }
+.flow-chip.flow-approved { color: var(--flow-accent); border-color: var(--flow-accent); }
+.flow-card {
+  display        : flex;
+  flex-direction : column;
+  gap            : 2px;
+  padding        : 7px 9px;
+  border         : 1px solid var(--flow-warm);
+  border-radius  : 7px;
+  background     : var(--flow-warm-bg);
+  animation      : flow-in .35s ease-out;
+}
+.flow-card span { color: var(--flow-muted); }
+.flow-approve {
+  align-self    : flex-end;
+  margin-top    : 4px;
+  padding       : 2px 12px;
+  border        : 0;
+  border-radius : 5px;
+  background    : var(--flow-accent);
+  color         : var(--flow-panel);
+  font          : inherit;
+  font-weight   : 600;
+  pointer-events : none;
+  transition     : transform .15s, opacity .3s;
+}
+.flow-approve.flow-pressed { transform: scale(.92); opacity: .55; }
+
+/* 通道 */
+.flow-lane {
+  display          : flex;
+  flex-direction   : column;
+  min-height       : 0;
+  border-radius    : 7px;
+  background-color : var(--flow-soft);
+  overflow         : hidden;
+}
+.flow-lane-head { justify-content: center; font: 10px var(--flow-mono); color: var(--flow-muted); border-color: transparent; }
+.flow-log {
+  flex            : 1;
+  display         : flex;
+  flex-direction  : column;
+  justify-content : flex-end;
+  gap             : 5px;
+  margin          : 0;
+  padding         : 6px 8px 8px;
+  list-style      : none;
+}
+.flow-pkt {
+  display       : flex;
+  align-items   : baseline;
+  gap           : 5px;
+  max-width     : 100%;
+  padding       : 3px 7px;
+  border-radius : 5px;
+  background    : var(--flow-panel);
+  border        : 1px solid var(--flow-line);
+  font-size     : 11px;
+  white-space   : nowrap;
+  overflow      : hidden;
+}
+.flow-from-agent { align-self: flex-start; animation: flow-right .5s cubic-bezier(.2, .8, .3, 1); }
+.flow-from-page  { align-self: flex-end;   animation: flow-left  .5s cubic-bezier(.2, .8, .3, 1); }
+.flow-arrow { color: var(--flow-accent); font-weight: 700; }
+.flow-from-page .flow-arrow { color: var(--flow-warm); }
+.flow-type { font: 600 11px var(--flow-mono); }
+.flow-detail { color: var(--flow-muted); overflow: hidden; text-overflow: ellipsis; }
+
+/* 业务页 */
+.flow-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.flow-table td { padding: 6px 8px; border-bottom: 1px solid var(--flow-line); transition: background .4s; }
+.flow-id { font-family: var(--flow-mono); font-size: 11px; color: var(--flow-muted); }
+.flow-table tr.flow-scan td { background: var(--flow-soft); }
+.flow-table tr.flow-done td { animation: flow-flash 1.6s ease-out; }
+.flow-status { text-align: right; white-space: nowrap; }
+.flow-status[data-s="已修复"] { color: var(--flow-warm); }
+.flow-status[data-s="已关闭"] { color: var(--flow-accent); font-weight: 600; }
+.flow-skills { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: auto; padding: 8px; }
+.flow-skills:not(:empty)::before { content: attr(data-label); font-size: 11px; color: var(--flow-muted); }
+.flow-skill {
+  padding       : 1px 6px;
+  border        : 1px dashed var(--flow-accent);
+  border-radius : 4px;
+  font          : 10px var(--flow-mono);
+  color         : var(--flow-accent);
+  animation     : flow-in .4s ease-out;
+}
+
+.flow-controls {
+  display     : flex;
+  align-items : center;
+  gap         : 10px;
+  padding     : 8px 14px 10px;
+}
+.flow-caption { flex: 1; min-height: 1.5em; margin: 0; font-size: 12px; color: var(--flow-muted); }
+.flow-btn {
+  padding       : 2px 10px;
+  border        : 1px solid var(--flow-line);
+  border-radius : 5px;
+  background    : var(--flow-panel);
+  color         : var(--flow-ink);
+  font          : inherit;
+  font-size     : 12px;
+  cursor        : pointer;
+}
+.flow-btn:focus-visible, .flow-summary:focus-visible { outline: 2px solid var(--flow-accent); outline-offset: 2px; }
+
+@keyframes flow-in    { from { opacity: 0; transform: translateY(6px); } }
+@keyframes flow-right { from { opacity: 0; transform: translateX(-40px); } }
+@keyframes flow-left  { from { opacity: 0; transform: translateX(40px); } }
+@keyframes flow-flash { from { background: var(--flow-warm-bg); } }
+
+@container (max-width: 560px) {
+  .flow-stage { height: auto; }
+  .flow-hostbody, .flow[data-mode="popup"] .flow-stage { grid-template-columns: 1fr; }
+  .flow[data-mode="popup"] .flow-page { margin-top: 0; }
+  .flow-page.flow-closed { opacity: .25; transform: none; }
+  .flow-chat-body { height: 150px; }
+  .flow-log { height: 120px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow *, .flow *::before { animation: none !important; transition: none !important; }
+}
+@media (prefers-color-scheme: dark) {
+  .flow {
+    --flow-surface : #14211b;
+    --flow-panel   : #1b2b23;
+    --flow-ink     : #e7f3e9;
+    --flow-muted   : #9db4a6;
+    --flow-line    : #2f4539;
+    --flow-accent  : #a2d5b6;
+    --flow-soft    : #213a2e;
+    --flow-warm    : #f0a46e;
+    --flow-warm-bg : #3a2a1e;
+  }
+}

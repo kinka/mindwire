@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>MindWire 架构与信任边界</title>
+<style>
+  :root {
+    --ink     : #1d2a24;
+    --muted   : #5d6d65;
+    --line    : #c9d4cd;
+    --browser : #2f6db5;
+    --server  : #4b5a52;
+    --ext     : #b4541f;
+    --good    : #1f6b45;
+    --warn    : #a8461a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin     : 0;
+    background : #fff;
+    color      : var(--ink);
+    font       : 13px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  #canvas { position: relative; width: 1600px; height: 1085px; margin: 0 auto; }
+  h1 { position: absolute; left: 30px; top: 18px; margin: 0; font-size: 24px; }
+  .sub { position: absolute; left: 30px; top: 54px; color: var(--muted); }
+
+  /* 信任边界 */
+  .zone {
+    position      : absolute;
+    border        : 2px dashed;
+    border-radius : 14px;
+  }
+  .zone > .zt {
+    position    : absolute;
+    top         : -12px;
+    left        : 16px;
+    padding     : 0 8px;
+    background  : #fff;
+    font-weight : 700;
+    font-size   : 14px;
+  }
+  .z-browser { border-color: var(--browser); background: #f4f8fd; }
+  .z-browser > .zt { color: var(--browser); }
+  .z-server  { border-color: var(--server);  background: #f5f7f6; }
+  .z-server > .zt { color: var(--server); }
+  .z-ext     { border-color: var(--ext);     background: #fdf6f1; }
+  .z-ext > .zt { color: var(--ext); }
+  .z-chain   { border-color: var(--line);    background: #fafbfa; }
+  .z-chain > .zt { color: var(--muted); }
+
+  /* 组件 */
+  .box {
+    position      : absolute;
+    padding       : 10px 12px;
+    border        : 1.5px solid var(--line);
+    border-radius : 10px;
+    background    : #fff;
+    box-shadow    : 0 4px 12px -8px rgb(0 0 0 / .25);
+  }
+  .box b { display: block; font-size: 15px; margin-bottom: 2px; }
+  .box code, .lbl code, li code { font: 12px ui-monospace, Menlo, monospace; color: var(--muted); }
+  .box ul { margin: 6px 0 0; padding-left: 16px; }
+  .box li { margin: 1px 0; }
+  .b-browser { border-color: var(--browser); }
+  .b-server  { border-color: var(--server); }
+  .b-ext     { border-color: var(--ext); }
+  .b-store   { border-style: dashed; border-color: var(--browser); background: #fbfdff; }
+
+  /* 连线标签 */
+  .lbl {
+    position      : absolute;
+    padding       : 2px 7px;
+    border-radius : 6px;
+    background    : #fff;
+    border        : 1px solid var(--line);
+    font-size     : 12px;
+    line-height   : 1.4;
+  }
+  .n {
+    display       : inline-block;
+    min-width     : 18px;
+    height        : 18px;
+    margin-right  : 4px;
+    border-radius : 9px;
+    background    : var(--ink);
+    color         : #fff;
+    font-size     : 11px;
+    line-height   : 18px;
+    text-align    : center;
+    font-weight   : 700;
+  }
+  .chan {
+    position      : absolute;
+    padding       : 8px 10px;
+    border        : 1.5px solid var(--good);
+    border-radius : 10px;
+    background    : #effaf3;
+    text-align    : center;
+    font-size     : 12px;
+  }
+  .chan b { color: var(--good); font-size: 13px; }
+
+  /* 底部说明 */
+  .panel {
+    position      : absolute;
+    padding       : 12px 16px;
+    border-radius : 12px;
+    border        : 1.5px solid;
+  }
+  .panel h2 { margin: 0 0 6px; font-size: 15px; }
+  .panel ul { margin: 0; padding-left: 18px; }
+  .panel li { margin: 3px 0; }
+  .p-good { border-color: var(--good); background: #f3faf6; }
+  .p-good h2 { color: var(--good); }
+  .p-warn { border-color: var(--warn); background: #fdf5f0; }
+  .p-warn h2 { color: var(--warn); }
+
+  .plan {
+    margin        : 6px 0 0;
+    padding       : 4px 8px;
+    border        : 1.5px dashed var(--warn);
+    border-radius : 6px;
+    background    : #fff8f3;
+    color         : var(--warn);
+    font-size     : 12px;
+  }
+  .plan b { display: inline; font-size: 12px; margin: 0; }
+  .csp {
+    margin        : 6px 0 0;
+    padding       : 4px 8px;
+    border        : 1.5px solid var(--good);
+    border-radius : 6px;
+    background    : #effaf3;
+    color         : var(--good);
+    font-size     : 12px;
+  }
+  .csp b { display: inline; font-size: 12px; margin: 0; }
+  .legend { position: absolute; right: 30px; top: 54px; font-size: 12px; color: var(--muted); }
+  .legend i { display: inline-block; width: 22px; height: 12px; margin: 0 4px -2px 12px; border-radius: 3px; }
+  svg { position: absolute; inset: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="canvas">
+  <h1>MindWire 架构与信任边界</h1>
+  <div class="sub">智能体运行在用户浏览器里，服务端只发静态文件；虚线框为信任边界，带编号的连线为数据流</div>
+  <div class="legend"><i style="background:#effaf3;border:1.5px solid var(--good)"></i>已实现的安全控制<i style="background:#fff8f3;border:1.5px dashed var(--warn)"></i>规划中的服务端管控</div>
+
+  <div class="zone z-browser" style="left:30px; top:100px; width:900px; height:560px;">
+    <span class="zt">用户浏览器（同一用户、同一浏览器）</span>
+  </div>
+
+  <div class="box b-browser" style="left:60px; top:150px; width:370px; height:290px;">
+    <b>业务页（接入方系统）</b>
+    <code>https://业务系统域名/</code>
+    <ul>
+      <li>加载 <code>page-sdk.js</code>，<code>MindWire.init</code> 登记技能</li>
+      <li>技能 handler <b style="display:inline;font-size:13px">在业务页里执行</b>，用页面自己的登录态和权限调业务接口</li>
+      <li>写操作（<code>sideEffect: write</code>）执行前，向智能体窗口请求用户确认</li>
+      <li>页面右下角挂浮层面板：一个指向 MindWire 的 <code>&lt;iframe&gt;</code></li>
+    </ul>
+  </div>
+
+  <div class="box b-browser" style="left:530px; top:150px; width:370px; height:290px;">
+    <b>MindWire 智能体（iframe 面板 / 控制台）</b>
+    <code>https://MindWire 独立域名/</code>（与业务页不同源）
+    <ul>
+      <li>智能体循环（开源 MindWire 包）</li>
+      <li>每轮向页面拉技能清单和页面状态，按模型决定调用技能</li>
+      <li>模型客户端：直接请求同源大模型网关</li>
+      <li>写操作审批卡：用户在这里同意 / 拒绝</li>
+      <li>可选：远程 MCP 客户端（部署方可锁定列表）</li>
+    </ul>
+    <div class="csp"><b>受 CSP 约束</b>：只执行本站脚本；只能被白名单业务页嵌入；只能连接白名单地址</div>
+  </div>
+
+  <div class="chan" style="left:434px; top:240px; width:92px; padding:8px 3px; font-size:11.5px;">
+    <b>③</b><br>postMessage<br><code>mindwire/1</code><br>同浏览器内<br>不经服务端
+  </div>
+
+  <div class="box b-store" style="left:530px; top:470px; width:370px; height:160px;">
+    <b>浏览器本地存储（MindWire 所在 origin）</b>
+    <ul>
+      <li>IndexedDB：对话记录（按标签页 / 业务页恢复会话）</li>
+      <li>localStorage：模型设置、MCP 服务器列表、面板位置</li>
+      <li>API Key、MCP 请求头令牌（可选；localStorage 或 sessionStorage）</li>
+    </ul>
+  </div>
+
+  <div class="box" style="left:60px; top:470px; width:370px; height:160px; border-style:dashed;">
+    <b>两种连接方式</b>
+    <ul>
+      <li>业务页挂面板：业务页嵌 MindWire（parent ⇄ iframe）</li>
+      <li>控制台：MindWire 把业务页嵌进 iframe，或用 <code>window.open</code> 弹窗打开（opener ⇄ 弹窗）</li>
+      <li>两种都只认窗口结构关系 + origin 白名单</li>
+    </ul>
+  </div>
+
+  <div class="zone z-server" style="left:980px; top:100px; width:590px; height:460px;">
+    <span class="zt">部署方服务器</span>
+  </div>
+
+  <div class="box b-server" style="left:1010px; top:140px; width:530px; height:62px;">
+    <b>反向代理（HTTPS）</b>
+    TLS 终止，按路径反代：MindWire、业务系统、大模型网关
+  </div>
+
+  <div class="box b-server" style="left:1010px; top:240px; width:250px; height:180px;">
+    <b>MindWire 静态服务</b>
+    <ul>
+      <li>只发静态文件和 <code>config.js</code></li>
+      <li>不存数据、不转发模型请求、不参与技能调用</li>
+    </ul>
+    <div class="csp"><b>下发 CSP 响应头</b>，按部署配置生成</div>
+  </div>
+
+  <div class="box b-server" style="left:1290px; top:240px; width:250px; height:180px;">
+    <b>业务后端</b>
+    <code>接入方自有系统</code>
+    <ul>
+      <li>业务数据的读写和存储</li>
+      <li>按用户自己的登录态鉴权，与 MindWire 无关</li>
+    </ul>
+  </div>
+
+  <div class="box b-server" style="left:1010px; top:450px; width:530px; height:100px;">
+    <b>大模型网关</b>
+    校验登录态或 API Key，把模型请求转发到上游
+    <div class="plan"><b>规划·统一管控点</b>：模型白名单、敏感数据识别、工具过滤、会话审计</div>
+  </div>
+
+  <div class="zone z-ext" style="left:980px; top:600px; width:590px; height:150px;">
+    <span class="zt">部署方服务器之外</span>
+  </div>
+  <div class="box b-ext" style="left:1010px; top:630px; width:250px; height:96px;">
+    <b>远程 MCP 服务器（可选）</b>
+    用户在浏览器里自行配置，浏览器直连；服务器须开放 CORS
+  </div>
+  <div class="box b-ext" style="left:1290px; top:630px; width:250px; height:96px;">
+    <b>上游大模型服务</b>
+    只接受大模型网关转发的请求，收到对话内容与工具结果
+  </div>
+
+  <div class="zone z-chain" style="left:30px; top:690px; width:900px; height:100px;">
+    <span class="zt">构建与发布链路</span>
+  </div>
+  <div class="lbl" style="left:50px; top:712px; width:860px; border:0; background:none; font-size:13px; line-height:1.8;">
+    开源 MindWire 包
+    &nbsp;→&nbsp; 同步到内部 npm 源
+    &nbsp;→&nbsp; 内部仓库（智能体配置）
+    &nbsp;→&nbsp; 服务器上容器内构建（只走内部源，锁定依赖版本）
+    &nbsp;→&nbsp; 静态服务
+  </div>
+
+  <div class="lbl" style="left:560px; top:127px;"><span class="n">④</span>技能执行：业务页用<b>自己的登录态</b>调业务接口</div>
+  <div class="lbl" style="left:912px; top:206px;"><span class="n">①</span>HTTPS 加载<br><code>console.js</code><br><code>page-sdk.js</code><br><code>config.js</code></div>
+  <div class="lbl" style="left:1010px; top:424px;"><span class="n">⑤</span>模型请求（经反向代理）：对话、工具结果、页面状态；同源 Cookie 或 API Key</div>
+  <div class="lbl" style="left:934px; top:686px; width:72px; padding:2px 4px;"><span class="n">⑥</span>MCP<br>用户令牌</div>
+  <div class="lbl" style="left:1425px; top:570px;"><span class="n">⑦</span>转发到上游模型</div>
+
+  <div class="panel p-good" style="left:30px; top:815px; width:765px; height:250px;">
+    <h2>已有的安全控制</h2>
+    <ul>
+      <li><b>消息双向校验</b>：页面和智能体都只接受白名单 origin、且窗口结构关系成立（parent / opener / 自己嵌的 iframe）的消息</li>
+      <li><b>写操作逐次确认、限频</b>：确认只认发起调用的窗口，超时、拒绝都不执行；默认 1 分钟最多 10 次写操作</li>
+      <li><b>业务凭据不出业务页</b>：技能在业务页里执行，用户自己的登录态由业务后端鉴权；智能体拿不到业务系统的 Cookie / Token，权限不超过用户本人</li>
+      <li><b>CSP 响应头</b>：只执行本站脚本（挡 XSS 注入）；只能被白名单业务页嵌入（防点击劫持）；图片只许本站（堵住经外站图片带出数据）；可选连接白名单，限定可连接的模型网关和 MCP 域名</li>
+      <li><b>服务端无状态</b>：静态服务不存对话、不代理模型、不调用业务接口</li>
+      <li><b>输出处理</b>：页面返回可标记为不可信，提示模型不执行其中指令；聊天 markdown 不解析 HTML</li>
+    </ul>
+  </div>
+  <div class="panel p-warn" style="left:815px; top:815px; width:755px; height:250px;">
+    <h2>评估关注点</h2>
+    <ul>
+      <li><b>部署要求：独立域名</b>：MindWire 与业务页靠不同 origin 隔离，CSP 也按 origin 生效。不能挂在业务系统域名的子路径下，否则同源脚本能读 MindWire 的本地存储、直接操作其页面</li>
+      <li><b>浏览器侧控制防第三方，不防用户本人</b>：控制台启动时探测同源策略，被关闭或无法完成检测就拒绝服务；这是门槛，不是强制，刻意修改脚本仍可规避。对用户本人生效的管控（可用模型、敏感数据、会话审计）放在服务端，规划在模型网关统一执行，并在网络层禁止终端直连外部模型</li>
+      <li><b>数据发给模型</b>：对话、技能返回的业务数据、页面状态经网关发给上游模型；规划在网关做敏感数据识别与脱敏</li>
+      <li><b>提示注入</b>：页面内容和 MCP 返回可能夹带指令；写操作有用户确认兜底，读操作不需要确认</li>
+      <li><b>部署配置锁定</b>：部署方可锁定模型接口和 MCP 列表，用户在设置里改不了；对所有人强制仍靠网关和网络出口</li>
+    </ul>
+  </div>
+
+  <svg width="1600" height="1085" viewBox="0 0 1600 1085">
+    <defs>
+      <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#1d2a24"/>
+      </marker>
+      <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#1f6b45"/>
+      </marker>
+    </defs>
+    <g fill="none" stroke="#1d2a24" stroke-width="1.6">
+      <path d="M431,200 L529,200" stroke="#1f6b45" stroke-width="2.2" marker-start="url(#g)" marker-end="url(#g)"/>
+      <path d="M431,410 L529,410" stroke="#1f6b45" stroke-width="2.2" marker-start="url(#g)" marker-end="url(#g)"/>
+      <path d="M245,150 L245,124 L960,124 L960,160 L1008,160" marker-end="url(#a)"/>
+      <path d="M901,180 L1008,180" marker-end="url(#a)"/>
+      <path d="M901,410 L990,410 L990,492 L1008,492" marker-end="url(#a)"/>
+      <path d="M760,631 L760,678 L1008,678" marker-end="url(#a)"/>
+      <path d="M1135,203 L1135,238" marker-end="url(#a)"/>
+      <path d="M1415,203 L1415,238" marker-end="url(#a)"/>
+      <path d="M1415,551 L1415,628" marker-end="url(#a)"/>
+    </g>
+  </svg>
+</div>
+</body>
+</html>

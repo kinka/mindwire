@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>MindWire 安全问答与统一管控方案</title>
+<style>
+  :root {
+    --ink     : #1d2a24;
+    --muted   : #5d6d65;
+    --line    : #d5ddd8;
+    --browser : #2f6db5;
+    --server  : #4b5a52;
+    --good    : #1f6b45;
+    --warn    : #a8461a;
+    --plan    : #c98a3a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin     : 0;
+    background : #fff;
+    color      : var(--ink);
+    font       : 14px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  #page { width: 1600px; margin: 0 auto; padding: 26px 30px 30px; }
+  h1 { margin: 0; font-size: 24px; }
+  .sub { color: var(--muted); margin: 4px 0 20px; }
+  h2 { margin: 28px 0 10px; font-size: 17px; }
+  code { font: 12.5px ui-monospace, Menlo, monospace; color: var(--muted); }
+
+  .thesis {
+    padding       : 14px 18px;
+    border-left   : 5px solid var(--ink);
+    background    : #f5f7f6;
+    border-radius : 0 10px 10px 0;
+    font-size     : 15px;
+  }
+  .thesis b { font-size: 16px; }
+
+  /* 问题卡片 */
+  .qa { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .q {
+    border        : 1.5px solid var(--line);
+    border-radius : 12px;
+    padding       : 12px 16px 14px;
+    background    : #fafbfa;
+  }
+  .q .ask {
+    margin        : 0 0 8px;
+    padding       : 8px 10px;
+    border-radius : 8px;
+    background    : #fff;
+    border        : 1px dashed var(--line);
+    color         : var(--muted);
+  }
+  .q .ask::before { content: "问："; font-weight: 700; color: var(--ink); }
+  .q ul { margin: 0; padding-left: 18px; }
+  .q li { margin: 4px 0; }
+  .q .verdict { margin-top: 8px; font-weight: 600; }
+
+  /* 表格 */
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; background: #fafbfa; }
+  td:first-child { font-weight: 600; white-space: nowrap; }
+  .st {
+    display       : inline-block;
+    padding       : 0 7px;
+    border-radius : 4px;
+    font-size     : 12px;
+    color         : #fff;
+    white-space   : nowrap;
+  }
+  .st.done { background: var(--good); }
+  .st.part { background: var(--plan); }
+  .st.none { background: var(--warn); }
+  .st.na   { background: #9aa59f; }
+  .yes { color: var(--warn); font-weight: 600; }
+  .no  { color: var(--good); font-weight: 600; }
+
+  /* 管控架构 */
+  .arch { display: grid; grid-template-columns: 1fr 70px 300px 70px 1.25fr; align-items: stretch; margin-top: 22px; }
+  .lane {
+    border        : 2px dashed;
+    border-radius : 14px;
+    padding       : 26px 16px 16px;
+    position      : relative;
+  }
+  .lane > .lt {
+    position    : absolute;
+    top         : -12px;
+    left        : 14px;
+    padding     : 0 8px;
+    background  : #fff;
+    font-weight : 700;
+  }
+  .l-browser { border-color: var(--browser); background: #f4f8fd; }
+  .l-browser > .lt { color: var(--browser); }
+  .l-net     { border-color: var(--server); background: #f5f7f6; }
+  .l-net > .lt { color: var(--server); }
+  .l-server  { border-color: var(--server); background: #f5f7f6; }
+  .l-server > .lt { color: var(--server); }
+  .node {
+    border        : 1.5px solid var(--line);
+    border-radius : 10px;
+    background    : #fff;
+    padding       : 8px 12px;
+    margin-bottom : 12px;
+  }
+  .node:last-child { margin-bottom: 0; }
+  .node b { display: block; }
+  .node ul { margin: 4px 0 0; padding-left: 16px; font-size: 13px; }
+  .node.done { border-color: var(--good); }
+  .node.plan { border: 1.5px dashed var(--plan); background: #fffaf3; }
+  .node .who { font-size: 12px; color: var(--muted); }
+  .arrow {
+    display         : flex;
+    align-items     : center;
+    justify-content : center;
+    font-size       : 30px;
+    color           : var(--muted);
+  }
+  .legend { font-size: 12px; color: var(--muted); margin: 10px 0 0; }
+  .legend i { display: inline-block; width: 22px; height: 12px; margin: 0 4px -2px 14px; border-radius: 3px; }
+
+  /* 路线 */
+  .road { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .step {
+    border        : 1.5px solid;
+    border-radius : 12px;
+    padding       : 10px 14px 12px;
+  }
+  .step h3 { margin: 0 0 4px; font-size: 15px; }
+  .step ul { margin: 0; padding-left: 18px; }
+  .step li { margin: 3px 0; }
+  .s-done { border-color: var(--good); background: #f3faf6; }
+  .s-done h3 { color: var(--good); }
+  .s-plan { border-color: var(--plan); background: #fffaf3; }
+  .s-plan h3 { color: #9a6420; }
+  .pre {
+    margin-top    : 16px;
+    padding       : 10px 16px;
+    border        : 1.5px solid var(--warn);
+    border-radius : 12px;
+    background    : #fdf5f0;
+  }
+  .pre b.t { color: var(--warn); }
+  .pre ol { margin: 4px 0 0; padding-left: 20px; }
+  .pre li { margin: 3px 0; }
+  .cat { margin-top: 18px; }
+  .cat > h3 { margin: 0 0 8px; font-size: 15px; }
+  .qa.two { grid-template-columns: repeat(2, 1fr); }
+</style>
+</head>
+<body>
+<div id="page">
+  <h1>MindWire 安全问答与统一管控方案</h1>
+  <div class="sub">把安全评估中常见的问题按类别归纳，逐条说明现状和回应。状态：<span class="st done">已实现</span> 当前版本已有；<span class="st none">规划</span> 尚未实现</div>
+
+  <div class="thesis">
+    <b>智能体只能调用业务页登记的技能；写操作逐次确认，并有频率上限；浏览器侧的控制用来防第三方，并会探测浏览器是否被改过；对用户本人强制生效的管控放在服务端。</b><br>
+    MindWire 在终端上没有本地执行能力，所有动作要么发给模型，要么调用业务接口，都要经过网络。管控策略放在模型网关、MCP 代理、网络出口和业务后端上执行，用户在浏览器里做任何修改都关不掉。
+  </div>
+
+  <h2>一、分类问答</h2>
+
+  <div class="cat">
+    <h3>1. 浏览器侧安全</h3>
+    <div class="qa">
+      <div class="q">
+        <div class="ask">JS 的限制是不是太弱？</div>
+        <ul>
+          <li>智能体默认没有任何能力：没有 shell，也不能访问文件系统；它能做的只有业务页登记的技能函数，模型只负责选择调用哪个函数、填写参数。</li>
+          <li>隔离依赖浏览器沙箱（同源策略、站点隔离），这是经过长期攻防检验的隔离层。</li>
+          <li>技能使用用户自己的登录态，业务后端照常鉴权。</li>
+        </ul>
+        <div class="verdict"><span class="st done">已实现</span> 详见《与 WorkBuddy 对比》</div>
+      </div>
+      <div class="q">
+        <div class="ask">智能体和业务页同源共用，隔离是否有效？</div>
+        <ul>
+          <li><b>部署要求：使用独立域名。</b>MindWire 与业务页、其它应用分属不同 origin；同源隔离和 CSP 都按 origin 生效。</li>
+          <li>两端收发消息都会校验 origin 白名单和窗口关系；CSP 的 <code>frame-ancestors</code> 只允许白名单内的业务页嵌入。</li>
+        </ul>
+        <div class="verdict"><span class="st done">已实现</span> 写入部署前提</div>
+      </div>
+      <div class="q">
+        <div class="ask">太依赖浏览器自身的安全策略，而用户可以自行关闭沙箱和同源策略。建议加载时检测，发现被关闭就不提供服务。</div>
+        <ul>
+          <li>控制台启动时先探测同源策略是否生效。如果发现已被关闭（例如用 <code>--disable-web-security</code> 启动），就整页拒绝服务；部署方也可以改为只提示。</li>
+          <li>已实测：正常 Chrome 能通过探测；关闭 web 安全的 Chrome 会被拦下。</li>
+          <li><b>检测是门槛，不是强制</b>：它能发现并拒绝关闭了同源策略的浏览器，防止用户无意中在不安全的环境里使用；检测没能完成（脚本被拦、超时）同样不提供服务，可重新检测。但检测本身在浏览器里执行，用户刻意修改脚本仍可规避，也测不出沙箱、站点隔离是否关闭。对用户本人的强制管控放在服务端（见第 2 类）。</li>
+        </ul>
+        <div class="verdict"><span class="st done">已实现</span> <code>--security-probe block</code>（默认）</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="cat">
+    <h3>2. 统一管控：LLM、MCP、Skill 的审核与限制</h3>
+    <div class="qa">
+      <div class="q">
+        <div class="ask">LLM 能不能统一指定？用户能否自行更换？</div>
+        <ul>
+          <li><span class="st done">已实现</span> 部署方可以锁定模型接口（<code>--lock llm</code>）：接口类型、地址和模型都由部署方指定，设置里显示为不可修改，用户只需要填写自己的 Key 或使用登录态。</li>
+          <li><span class="st done">已实现</span> CSP 的 <code>connect-src</code> 只放行白名单地址，浏览器连不上其它模型。</li>
+          <li><span class="st none">规划</span> 网络出口只放行模型网关，网关配置模型白名单、按人授权。这一层用户关不掉。</li>
+        </ul>
+      </div>
+      <div class="q">
+        <div class="ask">MCP 能不能只开放审核过的服务器？</div>
+        <ul>
+          <li><span class="st done">已实现</span> 部署方预置 MCP 服务器（<code>--mcp</code>）并锁定（<code>--lock mcp</code>）：用户只能使用预置的服务器，不能添加，也不能修改地址或审批方式；不预置就相当于不开放 MCP。</li>
+          <li><span class="st done">已实现</span> 未标记为只读的 MCP 工具，调用前都要用户确认；CSP 只放行预置的 MCP 域名。</li>
+          <li><span class="st none">规划</span> MCP 统一经过代理访问，由代理做白名单、按人授权和调用审计。</li>
+        </ul>
+      </div>
+      <div class="q">
+        <div class="ask">Skill 如何审核和限制？CS 端那种"限制高危命令"在这里对应什么？</div>
+        <ul>
+          <li>技能是业务页代码的一部分，跟着业务代码评审和发布，并且写明负责方。部署方可以限定允许接入的业务页和启用的智能体。</li>
+          <li>MindWire 没有本地执行能力，所以不存在"高危命令"；对应的控制点是技能本身的设计，加上业务后端鉴权。</li>
+          <li><span class="st none">规划</span> 网关按用户或角色过滤工具定义，拦截被禁止的工具调用。</li>
+        </ul>
+      </div>
+    </div>
+    <div class="legend" style="margin-top:8px">锁定是控制台层面的约束，挡住的是普通用户在设置里改；要对所有人强制生效，还需要网关和网络出口配合（见第三节架构）。</div>
+  </div>
+
+  <div class="cat">
+    <h3>3. 权限与数据：智能体相当于拥有用户的全部权限？</h3>
+    <div class="qa two">
+      <div class="q">
+        <div class="ask">如何避免智能体调用不该调用的接口？</div>
+        <ul>
+          <li><b>智能体没有用户的全部权限</b>，只能调用业务页登记的技能。没有登记的接口，模型根本看不到、也调不到；它不能自己拼请求。</li>
+          <li><span class="st done">已实现</span> 智能体发起的请求会带标识头：<code>x-mindwire-source: agent</code>，以及调用编号、用户是否已确认。业务后端<b>可选</b>据此给智能体单独收窄权限，例如只读，或者禁止某些接口；不接入也不影响使用。接口与业务页不同源时，要先在跨域配置里放行这几个请求头。</li>
+          <li>技能设计约定：只暴露用户本来就会做的操作，不做批量删除、批量修改类技能。</li>
+        </ul>
+      </div>
+      <div class="q">
+        <div class="ask">敏感数据人能看，但不一定能交给智能体（可能经 MCP、Skill、LLM 流出安全域）。</div>
+        <ul>
+          <li><b>技能层</b>：技能返回结果时不带敏感字段，或者先脱敏；由技能负责方把关。</li>
+          <li><b>出口层</b>：<span class="st done">已实现</span> CSP 限制图片和连接地址，模型无法诱导页面把数据带到外部站点；可锁定 LLM 和 MCP，数据只会发给部署方指定的模型和服务器。</li>
+          <li><b>网关层</b>：<span class="st none">规划</span> 转发给模型之前识别敏感数据，脱敏或拦截。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="cat">
+    <h3>4. 误操作：AI 一通调用把服务打挂、删数据、加脏数据</h3>
+    <div class="qa two">
+      <div class="q">
+        <div class="ask">人操作会停下来想一想，AI 会连续调用。</div>
+        <ul>
+          <li><span class="st done">已实现</span> <b>写操作逐次确认</b>：确认框写明操作对象和后果，用户拒绝或超时都不执行，并且会告诉模型不要换个方式重试。</li>
+          <li><span class="st done">已实现</span> <b>写操作频率上限</b>：默认 1 分钟最多 10 次，超过就直接拒绝，不再弹确认框；被用户拒绝的操作不计入次数。</li>
+          <li><span class="st done">已实现</span> 写操作结果不确定时，先回读状态，不重复提交；只完成了一部分时，只补缺的部分；超过截止时间后不再发起新的写操作；模型连续输出失控时自动停止。</li>
+        </ul>
+      </div>
+      <div class="q">
+        <div class="ask">前端的限制能不能兜住？</div>
+        <ul>
+          <li>前端限制防的是 AI 失控，不防用户本人。真正的兜底在业务后端。</li>
+          <li>后端可以按标识头识别智能体发起的请求，对它单独限流、单独设定额度，高危接口在服务端做二次确认。</li>
+          <li>建议：批量和不可逆操作不做成技能，让用户自己在业务页上完成。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="cat">
+    <h3>5. 责任与审计：智能体做的事，责任怎么划分？</h3>
+    <table>
+      <tr><th style="width:170px">环节</th><th>责任主体</th><th style="width:520px">留痕依据</th></tr>
+      <tr><td>发起与确认</td><td>使用者：写操作必须经过本人确认，确认框写明对象和后果</td><td>确认框由 MindWire 弹出；执行结果或“用户拒绝”会作为工具结果回到模型，<span class="st none">规划</span> 网关会话日志可查</td></tr>
+      <tr><td>技能设计</td><td>技能负责方：决定暴露哪些操作、返回哪些字段、确认文案是否清楚</td><td>技能登记时写明负责方，代码跟随业务评审</td></tr>
+      <tr><td>接口权限</td><td>业务系统：接口本身的鉴权；可选按 <code>x-mindwire-source</code> 给智能体单独收窄</td><td>业务系统已有的访问日志（带用户身份），无需改动</td></tr>
+      <tr><td>平台约束</td><td>MindWire 平台：确认机制、频率上限、浏览器探测、配置锁定是否生效</td><td>平台版本和部署参数</td></tr>
+      <tr><td>模型与外发策略</td><td>网关策略方：可用模型、脱敏规则、工具过滤</td><td><span class="st none">规划</span> 网关会话审计日志：用户、会话、调用了哪个技能、参数和返回结果。审计以此为主，业务端无需改动</td></tr>
+    </table>
+    <div class="legend" style="margin-top:8px">原则：智能体本身不是责任主体。每次写操作都对应"谁确认的、调用了哪个技能、后端是否放行"，按环节就能分清责任。审计以模型网关的会话日志为主：模型发出的每次工具调用、浏览器回传的每个结果都经过网关，不需要业务端配合；业务端接入请求头是可选增强，用于在服务端单独识别、限制智能体请求。</div>
+  </div>
+
+  <h2>二、能力对照</h2>
+  <table>
+    <tr><th style="width:150px">能力</th><th>MindWire 的做法</th><th style="width:200px">执行位置</th><th style="width:110px">状态</th><th style="width:140px">用户能否关闭</th></tr>
+    <tr><td>防恶意站点</td><td>origin 白名单、窗口关系校验、CSP 嵌入限制</td><td>浏览器</td><td><span class="st done">已实现</span></td><td class="yes">能（改浏览器）</td></tr>
+    <tr><td>防注入外发</td><td>CSP：只执行本站脚本、图片只许本站、连接走白名单</td><td>浏览器</td><td><span class="st done">已实现</span></td><td class="yes">能（改浏览器）</td></tr>
+    <tr><td>浏览器安全探测</td><td>同源策略被关闭、或无法完成检测，就拒绝服务</td><td>浏览器</td><td><span class="st done">已实现</span></td><td class="yes">能（需刻意规避）</td></tr>
+    <tr><td>写操作确认与限频</td><td>逐次确认；默认 1 分钟 10 次</td><td>浏览器</td><td><span class="st done">已实现</span></td><td class="yes">能（改浏览器）</td></tr>
+    <tr><td>锁定 LLM、MCP</td><td><code>--lock llm,mcp</code>：设置中不可修改</td><td>浏览器</td><td><span class="st done">已实现</span></td><td class="yes">能（改浏览器）</td></tr>
+    <tr><td>智能体请求标识</td><td>请求头标明来源、调用编号、是否已确认</td><td>业务后端（可选接入）</td><td><span class="st done">已实现</span></td><td class="no">不能*</td></tr>
+    <tr><td>越权操作</td><td>技能使用用户登录态，后端鉴权</td><td>业务后端</td><td><span class="st done">已实现</span></td><td class="no">不能</td></tr>
+    <tr><td>模型白名单</td><td>网络出口只放行网关，网关做白名单</td><td>网络出口、模型网关</td><td><span class="st none">规划</span></td><td class="no">不能</td></tr>
+    <tr><td>敏感数据识别</td><td>转发前识别、脱敏或拦截</td><td>模型网关</td><td><span class="st none">规划</span></td><td class="no">不能</td></tr>
+    <tr><td>MCP 按人授权</td><td>统一经代理访问</td><td>MCP 代理</td><td><span class="st none">规划</span></td><td class="no">不能</td></tr>
+    <tr><td>会话审计</td><td>网关记录每轮请求与响应（用户、会话、工具调用参数与结果），日志留在服务端；业务端无需改动</td><td>模型网关</td><td><span class="st none">规划</span></td><td class="no">不能</td></tr>
+    <tr><td>统一控制中心</td><td>策略服务按人员、角色下发给各执行点</td><td>服务端</td><td><span class="st none">规划</span></td><td class="no">不能</td></tr>
+  </table>
+  <div class="legend" style="margin-top:8px">* 请求头可以伪造，但伪造只能把请求伪装成"用户本人操作"，权限不会超过用户本人；如果要求智能体请求必须走受限通道，后端应以网关签名为准（规划）。CS 端的控制同样在用户电脑上执行，终端被篡改或用户有管理员权限时也不可信。</div>
+
+  <h2>三、用户能关闭的控制有什么用</h2>
+  <div class="qa">
+    <div class="q">
+      <div class="ask">“用户能关闭”是什么意思？关闭了有什么影响？</div>
+      <ul>
+        <li>上表中浏览器侧的控制都在用户自己的浏览器里执行。用户可以改浏览器启动参数、用扩展去掉 CSP、用开发者工具或本地代理改脚本和本地存储，从而绕过锁定、限频和确认。</li>
+        <li><b>防第三方有效</b>：恶意站点、提示注入诱导外发，针对的是正常使用浏览器的用户，攻击者没法替用户关掉这些控制。</li>
+        <li><b>防用户本人只是门槛</b>：刻意绕过的用户<b>越不了权</b>（技能用他自己的登录态，后端照常鉴权，绕过限频只是做得更快），但<b>可以外发数据</b>：解除 LLM、MCP 锁定后把业务数据发给未经批准的模型或 MCP。这一点只能由服务端兜住：出口只放行模型网关，网关做白名单、脱敏和审计。</li>
+      </ul>
+    </div>
+    <div class="q">
+      <div class="ask">和 WorkBuddy 横向对比，它是不是没有这个问题？</div>
+      <ul>
+        <li>同样有。WorkBuddy 是桌面客户端，沙箱、确认、敏感数据识别都在用户电脑上执行；终端被篡改或用户有管理员权限时同样不可信。WorkBuddy 还提供“允许完全访问”开关，一键关闭全部确认，不需要任何技术手段。</li>
+        <li><b>差别在绕过之后的后果</b>：WorkBuddy 默认拥有用户的系统能力，绕过后可以执行任意命令、读写本地文件和凭据、任意外联；MindWire 默认零能力，绕过后最多做到用户在业务页上本来就能做的事，外加数据外发。</li>
+        <li><b>差别在服务端</b>：WorkBuddy 企业版已有审计中心、管理员策略下发、技能上架审核；MindWire 对应的网关审计、出口白名单、策略服务仍在规划，是需要尽快补齐的部分。</li>
+      </ul>
+    </div>
+    <div class="q">
+      <div class="ask">集中策略下发有什么用？客户端收到的策略，用户也能用代理改掉。</div>
+      <ul>
+        <li>对。策略最终在客户端执行的部分，刻意绕过的用户都能绕开，签名、证书锁定只是提高门槛。集中下发的价值不在于防住刻意绕过的人：</li>
+        <li><b>默认合规</b>：大多数风险来自无意，比如随手开“完全访问”、接一个外部模型。统一下发后用户没有正规途径修改，要绕过就得架代理、装根证书，从无意变成刻意违规。</li>
+        <li><b>统一、即时</b>：管理员按人员、角色调整可用模型、技能、MCP，所有终端立即生效，离职转岗即时收回，不必逐台配置。</li>
+        <li><b>可发现、可追责</b>：客户端上报策略版本和审计事件，被篡改的终端在服务端表现为版本不符或事件缺失，事后能查、能处理，与制度约束衔接。</li>
+        <li><b>同一份策略交给服务端执行</b>：模型网关、MCP 代理按同一份策略做白名单和按人授权，这部分代理改不了，才是真正的强制。</li>
+      </ul>
+      <div class="verdict">MindWire 的 <code>--lock llm,mcp</code> 就是客户端一侧的策略（粒度在部署方，尚未按人）；用户关不掉的强制靠网关和出口白名单，见下文架构与加固顺序。</div>
+    </div>
+  </div>
+  <div class="legend" style="margin-top:8px">WorkBuddy 信息来源：WorkBuddy 官方文档《默认权限与安全沙箱》、《WorkBuddy 企业版安全白皮书》发布文（腾讯云开发者社区，2026-11-02），详见《与 WorkBuddy 对比》。</div>
+
+  <h2>四、统一管控架构</h2>
+  <div class="arch">
+    <div class="lane l-browser">
+      <span class="lt">用户浏览器（用户可控）</span>
+      <div class="node done"><b>MindWire 控制台 / 面板</b><span class="who">CSP：只执行本站脚本、只许白名单嵌入、只连白名单地址</span></div>
+      <div class="node done"><b>启动探测、锁定配置</b><ul><li>同源策略被关闭、或无法完成检测，就拒绝服务</li><li>锁定模型接口、MCP 列表</li></ul></div>
+      <div class="node done"><b>业务页技能</b><ul><li>写操作逐次确认、限频</li><li>请求带智能体标识头</li></ul></div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="lane l-net">
+      <span class="lt">网络出口（企业可控）</span>
+      <div class="node plan"><b>出口白名单</b><ul><li>终端只能访问模型网关和 MCP 代理</li><li>禁止直连外部模型和未批准的 MCP</li></ul></div>
+      <div class="node"><b>业务接口</b><span class="who">照常访问，由业务后端鉴权</span></div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="lane l-server">
+      <span class="lt">服务端（企业可控，用户关不掉）</span>
+      <div class="node plan"><b>策略服务（统一控制中心）</b><ul><li>管理员按人员、角色配置：可用模型、技能、MCP、脱敏规则、审计级别</li><li>同一份策略下发给下面各执行点</li></ul></div>
+      <div class="node plan"><b>模型网关（主要执行点）</b><ul><li>模型白名单、按人授权；敏感数据识别与脱敏</li><li>工具过滤；会话审计日志</li></ul></div>
+      <div class="node plan"><b>MCP 代理</b><ul><li>服务器白名单、按人授权、调用审计</li></ul></div>
+      <div class="node done"><b>业务后端</b><ul><li>按用户身份鉴权，智能体权限不超过用户本人</li><li>可选：按智能体标识头收窄权限、单独限流</li></ul></div>
+    </div>
+  </div>
+  <div class="legend"><i style="background:#fff;border:1.5px solid var(--good)"></i>已实现<i style="background:#fffaf3;border:1.5px dashed var(--plan)"></i>规划</div>
+
+  <h2>五、加固顺序</h2>
+  <div class="road">
+    <div class="step s-done">
+      <h3>已完成</h3>
+      <ul>
+        <li>CSP 响应头、连接白名单</li>
+        <li>启动时探测浏览器安全策略，被关闭就拒绝服务</li>
+        <li>锁定模型接口和 MCP 列表</li>
+        <li>写操作频率上限、智能体请求标识头</li>
+      </ul>
+    </div>
+    <div class="step s-plan">
+      <h3>第一步：可追溯、可强制</h3>
+      <ul>
+        <li>网关记录会话审计日志</li>
+        <li>网络层禁止终端直连外部模型</li>
+        <li>可选：业务后端按标识头收窄智能体权限、单独限流</li>
+      </ul>
+    </div>
+    <div class="step s-plan">
+      <h3>第二步：数据与能力管控</h3>
+      <ul>
+        <li>网关模型白名单、按人授权</li>
+        <li>网关敏感数据识别与脱敏</li>
+        <li>MCP 统一经代理访问</li>
+      </ul>
+    </div>
+    <div class="step s-plan">
+      <h3>第三步：统一控制中心</h3>
+      <ul>
+        <li>策略服务和管理界面，按人员、角色下发</li>
+        <li>网关按策略过滤工具</li>
+        <li>审计查询与导出</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="pre">
+    <b class="t">部署前提</b>
+    <ol>
+      <li><b>独立域名</b>：MindWire 与业务页、其它应用不同 origin；同源隔离和 CSP 都按 origin 生效。</li>
+      <li><b>网络出口</b>：终端不能直连外部模型和未批准的 MCP，否则用户换任何工具都能绕开，这个问题不限于 MindWire。</li>
+      <li><b>网关鉴权</b>：使用独立域名后，模型网关要么与 MindWire 同域部署，要么改用支持跨域的鉴权方式，以便网关识别用户身份并做审计。</li>
+      <li><b>业务页 CSP</b>：允许从 MindWire 域名加载 <code>page-sdk.js</code>（<code>script-src</code>），并允许嵌入 MindWire（<code>frame-src</code>）。</li>
+      <li><b>HTTPS 访问</b>：控制台依赖只在安全上下文（HTTPS）里提供的浏览器能力，用 <code>http://</code> 地址打开会无法新建会话。</li>
+      <li><b>静态资源不带跨域头</b>：浏览器安全探测靠“隔离环境读不到本站文件”来判断。代理或网关如果给 MindWire 的静态资源加了 <code>Access-Control-Allow-Origin</code>，所有用户都会被误判为不安全而拒绝服务。</li>
+      <li><b>浏览器版本</b>：Chrome / Edge 98+、Firefox 104+、Safari 16.4+（含 iOS）。每次发布前自动按 MDN 兼容数据扫描构建产物，超出范围即失败；扫描只是兜底，仍需在目标浏览器上实测。</li>
+    </ol>
+  </div>
+</div>
+</body>
+</html>

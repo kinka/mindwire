@@ -4,7 +4,9 @@
 // 自己的部署可以换控制台入口（注册自己的智能体和插件）：
 //   import { build } from '@kinka/mindwire/build';
 //   await build({ consoleEntry: './src/main.ts', outdir: './dist' });
-import { cp } from 'node:fs/promises';
+// 整个站点（控制台 + 接入指南 + 工单 Demo + 安全说明）用 buildSite，见下文；命令行：bun scripts/build.ts --site <目录>
+import { cp, readFile, readdir, rm } from 'node:fs/promises';
+import { parseArgs } from 'node:util';
 
 const pkg = new URL('..', import.meta.url).pathname;
 
@@ -39,4 +41,42 @@ export async function build(options: BuildOptions = {}) {
   return outputs;
 }
 
-if (import.meta.main) console.log((await build()).join('\n'));
+export type SiteOptions = {
+  /** 输出目录：<outdir>/www 控制台和 page SDK，<outdir>/demo 工单 Demo，<outdir>/guide 接入指南（含 security/ 安全说明） */
+  outdir: string;
+  /** 控制台入口，默认 site/main.ts（内置智能体 + 首页入口）；自己的入口里 import { mountEntry } from '<包名>/site' */
+  consoleEntry?: string;
+  minify?: boolean;
+};
+
+/**
+ * 构建整个站点。用 mindwire-serve 发布：
+ *   mindwire-serve --dist <outdir>/www --mount /demo/=<outdir>/demo --mount /guide/=<outdir>/guide
+ * 指南里的 npm 示例用本包 package.json 里的包名（包被改名重发时示例跟着变）。
+ */
+export async function buildSite(options: SiteOptions) {
+  const out = options.outdir.replace(/\/?$/, '/');
+  const site = pkg + 'site/';
+  await rm(out, { recursive: true, force: true });
+  const outputs = await build({ consoleEntry: options.consoleEntry ?? site + 'main.ts', outdir: out + 'www', minify: options.minify });
+  const demo = await Bun.build({ entrypoints: [site + 'demo/biz.ts'], outdir: out + 'demo', target: 'browser', minify: options.minify ?? true, sourcemap: 'linked', naming: '[name].[ext]' });
+  if (!demo.success) { for (const log of demo.logs) console.error(log); throw new Error('build failed'); }
+  outputs.push(...demo.outputs.map((o) => o.path));
+  await cp(site + 'demo/index.html', out + 'demo/index.html');
+  outputs.push(out + 'demo/index.html');
+
+  const { name } = JSON.parse(await readFile(pkg + 'package.json', 'utf8')) as { name: string };
+  for (const file of await readdir(site + 'guide')) {
+    const text = await readFile(site + 'guide/' + file, 'utf8');
+    await Bun.write(out + 'guide/' + file, /\.(js|html)$/.test(file) ? text.replaceAll('@kinka/mindwire', name) : text);
+    outputs.push(out + 'guide/' + file);
+  }
+  await cp(site + 'security', out + 'guide/security', { recursive: true });
+  for (const file of await readdir(site + 'security')) outputs.push(out + 'guide/security/' + file);
+  return outputs;
+}
+
+if (import.meta.main) {
+  const { values } = parseArgs({ options: { site: { type: 'string' } } });
+  console.log((values.site ? await buildSite({ outdir: values.site }) : await build()).join('\n'));
+}

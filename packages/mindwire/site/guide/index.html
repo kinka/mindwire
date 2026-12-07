@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>接入指南 · MindWire</title>
+  <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="guide.css">
+  <script type="module" src="guide.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <a class="wordmark" href="../"><img src="../icon.svg" width="28" height="28" alt="">MindWire</a>
+    <nav aria-label="快速导航"><a href="../">控制台</a><a href="../demo/">工单 Demo ↗</a></nav>
+  </header>
+  <main>
+    <header class="intro">
+      <p class="eyebrow">开发者指南</p>
+      <h1>让助手读懂<br>你的业务页<span>。</span></h1>
+      <div>
+        <p>给网页声明几个「页面技能」，让助手查询页面数据，或在用户确认后执行操作。不需要额外部署页面技能中继。</p>
+        <a class="primary" href="../demo/">打开工单 Demo ↗</a>
+      </div>
+    </header>
+    <section class="step" aria-labelledby="try">
+      <span class="index" aria-hidden="true">01</span>
+      <div>
+        <h2 id="try">先体验一次</h2>
+        <p>打开工单台，点「智能体」，先问「有哪些未关闭的工单？」，再试「建一张标题为『检查导出』的 P2 工单」。第二次会先显示审批卡，确认后才写入。演示只修改当前浏览器里的示例数据。</p>
+        <p>如果面板提示配置模型，请在「模型设置」填写当前环境可用的接口和凭据。</p>
+      </div>
+    </section>
+    <section class="step" aria-labelledby="quickstart">
+      <span class="index" aria-hidden="true">02</span>
+      <div>
+        <h2 id="quickstart">不装 npm，直接引入 SDK</h2>
+        <p>把这行放进现有业务页，加载完成后调用 <code>MindWire.init({ bizId, skills })</code>。不需要打包，也不需要自己托管 SDK。</p>
+        <div class="code-card">
+          <div class="code-head"><span>一行引入 · 当前部署地址</span><button type="button" data-copy="script-code" disabled>复制引入代码</button></div>
+          <pre tabindex="0"><code id="script-code">正在生成当前部署的 SDK 地址…</code></pre>
+        </div>
+        <p>想先跑一个完整例子？把下面的示例保存为 HTML，通过 Web 服务打开（不要用 <code>file://</code>）。用悬浮按钮打开助手即可查询或新建工单；示例数据刷新后恢复。</p>
+        <div class="code-card">
+          <div class="code-head"><span>HTML · 查询与写入确认</span><button type="button" data-copy="html-code" disabled>复制 HTML</button></div>
+          <pre tabindex="0"><code id="html-code">正在生成当前部署的 SDK 地址…</code></pre>
+        </div>
+        <p class="small">示例里的 SDK 地址来自当前访问的域名和部署路径；复制到另一个业务站点后，仍会连接这套 MindWire。</p>
+        <noscript><p>请启用 JavaScript，以生成与当前访问地址匹配的代码示例。</p></noscript>
+      </div>
+    </section>
+    <section class="step" aria-labelledby="integrate">
+      <span class="index" aria-hidden="true">03</span>
+      <div>
+        <h2 id="integrate">接到你的项目</h2>
+        <p>用 npm 管理依赖时，安装 <code>@kinka/mindwire</code>，把上面的 <code>skills</code> 数组从 <code>skills.ts</code> 导出（在 TypeScript 中标注为 <code>SkillDefinition[]</code>，类型从同一包路径导入），再用下面的方式初始化。这里显式指定 <code>agentUrl</code>，因为打包后 SDK 不会从脚本标签推断控制台地址。</p>
+        <div class="code-card">
+          <div class="code-head"><span>TypeScript · npm 接入</span><button type="button" data-copy="npm-code" disabled>复制代码</button></div>
+          <pre tabindex="0"><code id="npm-code">正在生成当前部署的控制台地址…</code></pre>
+        </div>
+        <ul class="notes">
+          <li><strong>权限。</strong>只暴露助手需要的数据；线上写操作仍由业务后端校验权限，审批卡不能替代服务端鉴权。</li>
+          <li><strong>跨域。</strong>如果业务页和控制台不在同一来源，部署方需要把业务页的来源加入控制台白名单（<code>--allow-origin</code>）。如果页面设置了 CSP，也要允许加载 SDK 和嵌入面板。</li>
+          <li><strong>会话。</strong>SPA 切换文档时，可用 <code>page.setContext({ pageId })</code> 切换会话。不要为同一页面的每次渲染重复初始化。</li>
+        </ul>
+      </div>
+    </section>
+    <section class="step" aria-labelledby="modules">
+      <span class="index" aria-hidden="true">04</span>
+      <div>
+        <h2 id="modules">技能多的页面：按模块登记</h2>
+        <p>一个页面只有一个 <code>bizId</code>，<code>init</code> 只调一次；再调一次 <code>init</code> 会返回已有实例，新传的 <code>skills</code> 不生效。<code>bizId</code> 表示「这是哪个业务的页面」，同一页面上的所有技能都挂在它下面。</p>
+        <p>业务页复杂、技能分散在各个模块时，让每个模块用 <code>addSkills</code> 登记自己的技能，模块卸载时调用它返回的函数注销。<code>addSkills</code> 不需要 <code>init</code> 的返回值，在 <code>init</code> 之前调用也可以，会先排队。</p>
+        <div class="code-card">
+          <div class="code-head"><span>TypeScript · 模块各自登记</span><button type="button" data-copy="modules-code" disabled>复制代码</button></div>
+          <pre tabindex="0"><code id="modules-code">正在生成当前部署的控制台地址…</code></pre>
+        </div>
+        <ul class="notes">
+          <li><strong>生效时机。</strong>助手每轮对话开始前重新读取技能清单，登记或注销从下一轮起生效。</li>
+          <li><strong>命名。</strong>同一页面的 skill id 不能重复，重复登记会直接报错。建议加模块前缀，如 <code>order-detail</code>、<code>order-refund</code>。</li>
+          <li><strong>粒度。</strong>每个 skill 会变成助手的一个工具，说明里带上它的全部 action。只登记当前界面用得上的技能；相关操作放进同一个 skill 的多个 action，比拆成许多小 skill 更省上下文。</li>
+          <li><strong>登记者。</strong><code>addSkills(skills, { owner: 'OrderDetail' })</code> 记下是哪个模块登记的，id 冲突时报错里会写明。</li>
+        </ul>
+      </div>
+    </section>
+    <section class="step" aria-labelledby="scale">
+      <span class="index" aria-hidden="true">05</span>
+      <div>
+        <h2 id="scale">让助手看懂页面：可用性、状态、领域</h2>
+        <p>技能一多，助手容易选错工具，每轮的上下文也会变大。下面三个字段都是可选的，按需要加。</p>
+        <div class="code-card">
+          <div class="code-head"><span>TypeScript · available / state / domains</span><button type="button" data-copy="scale-code" disabled>复制代码</button></div>
+          <pre tabindex="0"><code id="scale-code">正在生成当前部署的控制台地址…</code></pre>
+        </div>
+        <ul class="notes">
+          <li><strong>available：现在能不能用。</strong>技能和 action 都能带。返回 <code>false</code> 时助手看不到；返回一句原因时，助手能看到「暂不可用」和原因，调用会直接被拒绝。每次列工具、每次调用都会重新判断。</li>
+          <li><strong>state：页面现在的状态。</strong>放当前路由、选中的记录、筛选条件这类短信息。助手每轮开始时读一次，用户说「这张单」「当前页面」时，助手据此理解指的是什么。界面上不显示，超过 4000 字符会截断。</li>
+          <li><strong>domains：技能分组。</strong>一个页面的技能超过 12 个时，助手只展开不属于任何领域的技能，其余的按领域收起成目录，用到时再打开。没有声明领域时，所有技能都会收起，只列名字。</li>
+          <li><strong>排查。</strong>在业务页的浏览器控制台运行 <code>MindWire.skills()</code>，可以看到每个技能是谁登记的、属于哪个领域、现在能不能用。控制台首页的页面卡片也会标出哪些技能被收起，以及页面上报的状态。</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+  <footer><a href="../">返回控制台</a><span>MindWire / 接入指南</span></footer>
+  <p class="copy-status" role="status" aria-live="polite" id="copy-status"></p>
+</body>
+</html>

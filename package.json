@@ -8,6 +8,7 @@
   ],
   "scripts": {
     "dev": "bun run examples/tickets/serve.ts",
+    "site": "bun packages/mindwire/scripts/build.ts --site .site > /dev/null && bun packages/mindwire/bin/serve.ts --host 127.0.0.1 --port 5190 --dist .site/www --mount /demo/=.site/demo --mount /guide/=.site/guide",
     "build": "cd packages/mindwire && bun run build && cd ../pagewire && bun run build && cd ../pagewire-relay && bun run build",
     "test": "bun test",
     "typecheck": "tsc --noEmit"

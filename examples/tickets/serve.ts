@@ -15,7 +15,9 @@ const extraOrigins = (process.env.EXTRA_ORIGINS ?? 'http://localhost:8765,http:/
 
 const here = new URL('.', import.meta.url).pathname;
 const dist = here + 'dist/';
-const rebuild = () => build({ outdir: dist, extra: [here + 'biz.ts'], minify: false });
+// 工单台的源文件在包里（site/demo/），站点构建（buildSite）用的是同一份
+const demo = new URL('../../packages/mindwire/site/demo/', import.meta.url).pathname;
+const rebuild = () => build({ outdir: dist, extra: [demo + 'biz.ts'], minify: false });
 await rebuild();
 
 const js = (body: string) => new Response(body, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' } });
@@ -39,7 +41,7 @@ serve(AGENT_PORT, {
   '/config.js': () => js(`window.MINDWIRE_CONFIG = ${JSON.stringify({ allowOrigins: [...variants(BIZ_PORT), ...extraOrigins], defaultPage: bizOrigin + '/' })};`),
 });
 serve(BIZ_PORT, {
-  '/': () => html(here + 'index.html'),
+  '/': () => html(demo + 'index.html'),
   '/config.js': () => js(`window.BIZ_CONFIG = ${JSON.stringify({ agentOrigins: [...variants(AGENT_PORT), ...extraOrigins], agentUrl: agentOrigin + '/' })};`),
 });
 console.log(`agent  ${agentOrigin}/\nsdk    ${agentOrigin}/page-sdk.js\nbiz    ${bizOrigin}/`);

@@ -61,6 +61,7 @@
       "import": "./dist/console/index.js"
     },
     "./build": "./scripts/build.ts",
+    "./site": "./site/index.ts",
     "./compat": "./scripts/compat.ts",
     "./console.html": "./console.html",
     "./page-sdk.js": "./dist/page-sdk.js",
@@ -76,6 +77,8 @@
     "!dist/console.js.map",
     "bin",
     "scripts",
+    "site",
+    "!site/security/*.png",
     "assets",
     "console.html",
     "README.md",

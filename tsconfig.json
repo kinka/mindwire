@@ -25,6 +25,7 @@
     "packages/*/test",
     "packages/*/scripts",
     "packages/*/bin",
+    "packages/*/site",
     "examples"
   ]
 }
