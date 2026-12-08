@@ -323,6 +323,7 @@ pagewire-relay --port 8010            # MCP：/（配对码）、/discovery（�
 - 写操作照样要用户确认，默认审批卡弹在用户的页面上（`approval: 'page'`），也可以交给智能体客户端问用户（`'agent'`，MCP elicitation）、自定义或禁止；拒绝、超时、无法审批都不执行。审批期间中继会延长这次调用的超时，并给客户端发进度通知。
 - 中继的页面注册、绑定、在途调用都在进程内存里，单实例部署；浏览器 SDK 由中继托管在 `/pagewire.js`，说明页在 `/`。
 - 详见 [`packages/pagewire`](packages/pagewire/README.md) 和 [`packages/pagewire-relay`](packages/pagewire-relay/README.md)。
+- **和 WebMCP 的关系**：WebMCP（`document.modelContext`，W3C 社区组草案，Chrome / Edge 在 origin trial）解决的是同一件事：页面把工具交给智能体。浏览器内置助手和扩展可以直接调用；要给 Claude Desktop 这类桌面客户端用，目前靠 MCP-B 这类扩展加本地中继桥接。PageWire 的不同之处只在部署方式：不装扩展，中继可以放在企业自己的网络里，远端或平台上的智能体也能接；配对和写操作审批有明确规则。技能的工具描述字段已经对齐 WebMCP，等规范稳定后，打算让 PageWire 直接转发页面用 WebMCP 注册的工具。
 
 | | PageWire（`@kinka/pagewire` + `@kinka/pagewire-relay`） | MindWire |
 |---|---|---|
@@ -391,8 +392,10 @@ C 面板：业务页 ──iframe──▶ agent 页（侧栏）    MindWire.ini
 - **CopilotKit**：最知名的开源「应用内 copilot」框架，有前端工具、共享状态、人工审批和生成式 UI。主要区别在智能体放在哪、归谁：
   - CopilotKit 的智能体在服务端运行时（`CopilotRuntime`，模型 Key 在服务端），每个应用用框架组件（以 React 为主）各自内置一个 copilot。适合智能体是某个产品的一部分、需要丰富生成式 UI 的场景。
   - MindWire 的智能体在浏览器里，和页面只走 `postMessage`，不用部署运行时，服务端只发静态文件。业务页一个 script 标签接入，不绑框架；一个智能体可以同时连多个不同域名的业务页，每个页面自己决定允许哪些智能体来连。写操作逐条审批、页面内限流；同一套技能经 PageWire 也能给远端 MCP 客户端用。
-- **WebMCP**（`navigator.modelContext`）：浏览器层面的同类提案，页面把功能声明成工具给智能体用。MindWire 在现有浏览器里就能用，另外提供页面内的智能体、审批卡和跨页续跑；WebMCP 适配在路线里。
+- **浏览器自带的助手**（ChatGPT 桌面版的内置浏览器、Gemini in Chrome 这类）：用户自己带的智能体，模型和数据在助手厂商那边，企业管不了它连哪个模型、写操作怎么确认。MindWire 是企业自己部署的智能体：模型走企业的网关，写操作在页面里强制审批，请求带标记方便后端审计。
 - **截图加点击的浏览器自动化**：不用改页面、哪个网站都能用；MindWire 要在页面里写几行，换来的是调用快、准，且只能做页面允许的事。
+
+WebMCP（`document.modelContext`）不在这个列表里，因为它和 MindWire 不在同一层：它规定页面怎么把工具交给浏览器里的智能体，本身不带智能体。和它同层的是技能规范和 PageWire，见「PageWire：给远端智能体用」。
 
 ## 边界
 
@@ -429,7 +432,7 @@ C 面板：业务页 ──iframe──▶ agent 页（侧栏）    MindWire.ini
 
 ## 路线
 
-- **WebMCP 适配**：页面用 `navigator.modelContext.registerTool` 注册的工具包成 Executor。
+- **WebMCP 兼容**：等规范稳定后，把页面用 `document.modelContext.registerTool` 注册的工具包成 Executor，经 PageWire 或 MindWire 调用。
 - **领域目录**：技能多了以后改成「常用技能直接展开 + `<page>__catalog` 两跳」。
 
 ## License

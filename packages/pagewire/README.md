@@ -121,7 +121,21 @@ const wire = createPageWire({
 - `content` 当前支持 MCP 文本与图片 block
 - `context.bizIds` 是 PageWire 计算出的有效业务范围，Executor 必须 fail closed
 
-## WebMCP 对齐
+## 和 WebMCP 的关系
+
+WebMCP（`document.modelContext`）和 PageWire 解决的是同一件事：页面把自己的功能声明成工具，交给页面外的智能体调用。截至 2026 年底，它还是 W3C 社区组草案，Chrome 和 Edge 在 origin trial 阶段，接口仍在变（入口从 `navigator.modelContext` 改成了 `document.modelContext`，声明式表单已从规范里删掉）。
+
+| | WebMCP | PageWire |
+|---|---|---|
+| 谁来调用 | 浏览器内置助手、扩展；桌面 MCP 客户端要靠 MCP-B 这类扩展加本地中继桥接 | 任何 MCP 客户端，经部署好的中继 |
+| 页面要求 | 浏览器支持（目前是 trial）或装扩展 | 引入 SDK，不装扩展 |
+| 智能体位置 | 基本在用户本机 | 本机、别的机器或平台托管（Bound 模式）都可以 |
+| 配对和授权 | 规范没定义，由浏览器或桥接决定 | 一次性配对码、发现、宿主绑定三种模式，加 `bizIds` 范围 |
+| 写操作确认 | 规范仍在讨论 | 页面审批卡、客户端 elicitation 或禁止；拒绝、超时都不执行 |
+
+两者的差别主要在部署和管控，不在「能不能把页面工具交出去」。等 WebMCP 稳定、浏览器默认开启后，打算加一个 Executor，把页面用 `registerTool` 注册的工具经 PageWire 转发，同时套上配对和审批。
+
+### 字段对齐
 
 工具描述字段对齐当前 WebMCP W3C Community Group Draft 的稳定核心：
 
