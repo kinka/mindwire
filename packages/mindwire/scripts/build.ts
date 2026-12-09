@@ -137,7 +137,9 @@ const selfPlugin: import('bun').BunPlugin = {
 const vuePlugin = (): import('bun').BunPlugin => ({
   name: 'vue-sfc',
   async setup(b) {
-    const { parse, compileScript } = await import('vue/compiler-sfc');
+    // vue 只是本仓库的开发依赖：装了这个包的下游（没有 vue）做类型检查时不该因此报错
+    // @ts-ignore
+    const { parse, compileScript } = (await import('vue/compiler-sfc')) as typeof import('vue/compiler-sfc');
     b.onLoad({ filter: /\.vue$/ }, async ({ path }) => {
       const { descriptor, errors } = parse(await Bun.file(path).text(), { filename: path });
       if (errors.length) throw errors[0];
