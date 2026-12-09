@@ -25,6 +25,13 @@ describe('scripted demo model', () => {
     const after = { role: 'assistant', content: [{ type: 'toolCall', id: 'c2', name: 'tickets__view', arguments: { action: 'highlight', params: { id: 'T-105' } } }] };
     expect(plan(ask('新建工单', [called('create', {}), result({ id: 'T-105' }), after, result({ highlighted: 'T-105' })])).text).toContain('T-105');
   });
+  test('a rejected or already-done close is not reported as closed', () => {
+    const rejected = { ok: false, outcome: 'not_submitted', error: 'rejected' };
+    expect(plan(ask('关闭 T-102', [called('close', { id: 'T-102' }), result(rejected)])).text).toContain('没有执行');
+    expect(plan(ask('close T-102', [called('close', { id: 'T-102' }), result(rejected)])).text).toContain('nothing was done');
+    expect(plan(ask('关闭 T-103', [called('close', { id: 'T-103' }), result({ id: 'T-103', already: true })])).text).toContain('本来就是关闭的');
+  });
+
   test('drives the page UI: fill the form without submitting, select a row, close "this one"', () => {
     expect(plan(ask('帮我填一张标题为『日志丢失』的 P1 工单，先别提交')).call).toEqual({ name: 'tickets__view', arguments: { action: 'fill', params: { title: '日志丢失', priority: 'P1' } } });
     expect(plan(ask('Draft a ticket titled "Logs go missing"')).call?.arguments).toEqual({ action: 'fill', params: { title: 'Logs go missing' } });

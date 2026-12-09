@@ -47,6 +47,9 @@ export function plan(context: Context): Reply {
     const text = firstText(result.content);
     if (result.isError) return { text: t(`没有完成：${text}`, `That did not go through: ${text}`) };
     const data = (result.details ?? parse(text)) as any;
+    // 审批被拒绝 / 超时：notSubmitted 把它包成 ok 的结果，数据里是 outcome: 'not_submitted'
+    if (data?.outcome === 'not_submitted') return { text: t('好，没有执行，页面上什么都没改。', "OK, nothing was done; the page wasn't changed.") };
+    if (action === 'close' && data?.already) return { text: t(`**${data.id}** 本来就是关闭的。`, `**${data.id}** was already closed.`) };
     if (action === 'list') {
       const rows = (Array.isArray(data) ? data : []) as Row[];
       if (!rows.length) return { text: t('没有符合条件的工单。', 'No tickets match.') };
