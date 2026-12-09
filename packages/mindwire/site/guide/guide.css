@@ -27,6 +27,10 @@ a:hover { text-decoration-thickness: 2px; }
 }
 .masthead { border-bottom: 1px solid var(--rule); }
 .masthead nav { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
+/* 彩蛋：m 倒过来就是 w（Mind ↔ Wire） */
+.wordmark img { transition: transform .7s cubic-bezier(.34, 1.8, .5, 1); }
+.wordmark:hover img { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .wordmark img { transition: none; } .wordmark:hover img { transform: none; } }
 .wordmark { display: inline-flex; gap: .55rem; align-items: center; font: bold 1.1rem/1 Georgia, serif; color: var(--ink); text-decoration: none; }
 
 .intro {

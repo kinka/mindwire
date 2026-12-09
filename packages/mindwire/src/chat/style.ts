@@ -51,7 +51,8 @@ body.mw-snap-left::after,body.mw-snap-right::after{content:"";position:fixed;top
 body.mw-snap-left::after{left:0}body.mw-snap-right::after{right:0}
 .mw-launcher{position:fixed;right:20px;bottom:20px;z-index:2147483000;border:0;display:inline-flex;align-items:center;gap:8px;background:var(--mw-user-bg);color:var(--mw-launcher-fg);font:800 13px var(--mw-font,inherit);padding:12px 18px;border-radius:999px;box-shadow:0 10px 28px #1e281a40;cursor:pointer}
 .mw-launcher:hover{filter:brightness(1.15)}
-.mw-launcher .mw-mark svg{height:15px}
+.mw-launcher .mw-mark svg{height:15px;transition:transform .7s cubic-bezier(.34,1.8,.5,1)}
+.mw-launcher:hover .mw-mark svg{transform:rotate(180deg)}
 
 /* 标题栏 */
 .mw-head{position:relative;z-index:4;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 14px 10px;border-bottom:1px solid var(--mw-line)}
@@ -155,7 +156,7 @@ body.mw-snap-left::after{left:0}body.mw-snap-right::after{right:0}
 .mw-dots i{width:5px;height:5px;border-radius:50%;background:currentColor;animation:mw-dot 1.2s infinite ease-in-out both}
 .mw-dots i:nth-child(2){animation-delay:.15s}.mw-dots i:nth-child(3){animation-delay:.3s}
 @keyframes mw-dot{0%,80%,100%{opacity:.25;transform:scale(.8)}40%{opacity:1;transform:scale(1)}}
-@media (prefers-reduced-motion:reduce){.mw-dots i{animation:none;opacity:.6}}
+@media (prefers-reduced-motion:reduce){.mw-dots i{animation:none;opacity:.6}.mw-launcher .mw-mark svg{transition:none}.mw-launcher:hover .mw-mark svg{transform:none}}
 .mw-unprocessed,.mw-confirm{border:1px solid var(--mw-warn-line);background:var(--mw-warn-bg);padding:8px 10px;font-size:12px;overflow-wrap:anywhere}
 .mw-unprocessed p{margin:0 0 6px;white-space:pre-wrap}
 .mw-confirm{display:grid;gap:6px}.mw-confirm p{margin:0}

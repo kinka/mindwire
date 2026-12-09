@@ -57,6 +57,9 @@ const CSS = `
   box-shadow: 0 6px 18px rgba(8,17,42,.28), 0 0 0 1px rgba(255,255,255,.08) inset; transition: transform .15s; padding: 0; }
 .fab:hover { transform: scale(1.06); }
 .fab svg { width: 32px; height: auto; display: block; }
+/* 彩蛋：m 倒过来就是 w（Mind ↔ Wire）。只转默认图标，业务页自定义的不动 */
+.fab.mark svg { transition: transform .7s cubic-bezier(.34, 1.8, .5, 1); }
+.fab.mark:hover svg { transform: rotate(180deg); }
 .tip { position: fixed; bottom: 50px; transform: translateY(50%) translateX(var(--tip-dx, 4px)); pointer-events: none; opacity: 0;
   width: max-content; max-width: 220px; padding: 6px 10px; border-radius: 6px; background: #1f2328; color: #fff;
   font: 12px/1.5 var(--font, -apple-system, "PingFang SC", system-ui, sans-serif); box-shadow: 0 4px 14px rgba(0,0,0,.18);
@@ -96,7 +99,7 @@ iframe { width: 100%; height: 100%; border: 0; display: block; background: var(-
 .scene:hover, .scene:focus-visible { transform: translateY(-1px); border-color: var(--accent, #c9973f); }
 .scene:focus-visible { outline: 2px solid var(--accent, #c9973f); outline-offset: 2px; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
-@media (prefers-reduced-motion: reduce) { .scene { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .scene { animation: none; } .fab.mark svg { transition: none; } .fab.mark:hover svg { transform: none; } }
 `;
 
 export function createPanel(scope: string, src: () => string, agentOrigin: string, options: PanelOptions = {}): Panel {
@@ -115,6 +118,7 @@ export function createPanel(scope: string, src: () => string, agentOrigin: strin
   const paintFab = () => {
     const icon = theme.fab?.icon ?? options.fabIcon;
     // 图标可以是文字或 <svg> 标记（业务页自己的内容，不跨 origin）
+    fab.classList.toggle('mark', !icon);
     if (!icon) fab.innerHTML = MARK_SVG;
     else if (/^\s*<svg[\s>]/i.test(icon)) fab.innerHTML = icon;
     else fab.textContent = icon;
