@@ -99,29 +99,29 @@ export async function buildSite(options: SiteOptions) {
 
 const DEMO = pkg + 'site/demo/';
 // 演示页「查看源码」里列出的文件（相对 site/demo/），按阅读顺序
-const DEMO_SOURCES: Record<string, { name: string; note: string }[]> = {
+const DEMO_SOURCES: Record<string, { name: string; note: string; noteEn: string }[]> = {
   vanilla: [
-    { name: 'index.html', note: '接入只要两行 <script>：page-sdk.js 由智能体那边提供，config.js 给出允许的智能体 origin。' },
-    { name: 'biz.ts', note: '技能定义 + 一次 MindWire.init。界面状态在 tickets.ts，技能直接调它的函数。' },
-    { name: 'tickets.ts', note: '界面本身：手写 DOM 渲染，和 MindWire 无关。' },
+    { name: 'index.html', note: '接入只要两行 <script>：page-sdk.js 由智能体那边提供，config.js 给出允许的智能体 origin。', noteEn: 'Two <script> tags: page-sdk.js is served by the agent; config.js lists the agent origins this page allows.' },
+    { name: 'biz.ts', note: '技能定义 + 一次 MindWire.init。界面状态在 tickets.ts，技能直接调它的函数。', noteEn: 'Skill definitions plus one MindWire.init. UI state lives in tickets.ts, and the skills call its functions directly.' },
+    { name: 'tickets.ts', note: '界面本身：手写 DOM 渲染，和 MindWire 无关。', noteEn: 'The UI itself: hand-written DOM rendering, nothing MindWire-specific.' },
   ],
   react: [
-    { name: 'react/mindwire.ts', note: '接入层：模块顶层 init 一次；useSkills 在组件挂载时登记技能、卸载时注销，并把调用转发到最新一次渲染（避免闭包过期）。' },
-    { name: 'react/App.tsx', note: '页面视图技能：handler 里直接 setState；SPA 换视图用 pushState + page.setContext。' },
-    { name: 'react/StatsView.tsx', note: '跟着路由走的技能：统计页挂载时才有 stats。' },
-    { name: 'react/NewTicketDialog.tsx', note: '受控表单：智能体代填改的是 state，不碰 DOM。' },
-    { name: 'react/main.tsx', note: '入口。' },
-    { name: 'tickets-skill.ts', note: '和界面无关的业务技能（查 / 建 / 关工单），React、Vue 两版共用。' },
-    { name: 'data.ts', note: '数据层（相当于 store / 接口）：技能写进来，组件订阅后刷新。' },
+    { name: 'react/mindwire.ts', note: '接入层：模块顶层 init 一次；useSkills 在组件挂载时登记技能、卸载时注销，并把调用转发到最新一次渲染（避免闭包过期）。', noteEn: 'The wiring: init once at module top level; useSkills registers skills on mount, unregisters on unmount, and forwards each call to the latest render (no stale closures).' },
+    { name: 'react/App.tsx', note: '页面视图技能：handler 里直接 setState；SPA 换视图用 pushState + page.setContext。', noteEn: 'The page-view skill: handlers call setState directly; SPA view changes use pushState + page.setContext.' },
+    { name: 'react/StatsView.tsx', note: '跟着路由走的技能：统计页挂载时才有 stats。', noteEn: 'A skill that follows the route: stats exists only while the stats view is mounted.' },
+    { name: 'react/NewTicketDialog.tsx', note: '受控表单：智能体代填改的是 state，不碰 DOM。', noteEn: 'A controlled form: the agent fills it by changing state, never by touching the DOM.' },
+    { name: 'react/main.tsx', note: '入口。', noteEn: 'Entry point.' },
+    { name: 'tickets-skill.ts', note: '和界面无关的业务技能（查 / 建 / 关工单），React、Vue 两版共用。', noteEn: 'Business skills that do not depend on the UI (list / create / close tickets), shared by the React and Vue versions.' },
+    { name: 'data.ts', note: '数据层（相当于 store / 接口）：技能写进来，组件订阅后刷新。', noteEn: 'The data layer (think store / API): skills write to it, components subscribe and re-render.' },
   ],
   vue: [
-    { name: 'vue/mindwire.ts', note: '接入层：模块顶层 init 一次；useSkills 在 onMounted 登记、onUnmounted 注销。ref 永远是当前值，不需要转发。' },
-    { name: 'vue/App.vue', note: '页面视图技能：handler 里直接改 ref；SPA 换视图用 pushState + page.setContext。' },
-    { name: 'vue/StatsView.vue', note: '跟着路由走的技能：统计页挂载时才有 stats。' },
-    { name: 'vue/NewTicketDialog.vue', note: 'v-model 表单：智能体代填改的是数据，不碰 DOM。' },
-    { name: 'vue/main.ts', note: '入口。' },
-    { name: 'tickets-skill.ts', note: '和界面无关的业务技能（查 / 建 / 关工单），React、Vue 两版共用。' },
-    { name: 'data.ts', note: '数据层（相当于 store / 接口）：技能写进来，组件订阅后刷新。' },
+    { name: 'vue/mindwire.ts', note: '接入层：模块顶层 init 一次；useSkills 在 onMounted 登记、onUnmounted 注销。ref 永远是当前值，不需要转发。', noteEn: 'The wiring: init once at module top level; useSkills registers in onMounted and unregisters in onUnmounted. Refs always hold the current value, so no forwarding is needed.' },
+    { name: 'vue/App.vue', note: '页面视图技能：handler 里直接改 ref；SPA 换视图用 pushState + page.setContext。', noteEn: 'The page-view skill: handlers write refs directly; SPA view changes use pushState + page.setContext.' },
+    { name: 'vue/StatsView.vue', note: '跟着路由走的技能：统计页挂载时才有 stats。', noteEn: 'A skill that follows the route: stats exists only while the stats view is mounted.' },
+    { name: 'vue/NewTicketDialog.vue', note: 'v-model 表单：智能体代填改的是数据，不碰 DOM。', noteEn: 'A v-model form: the agent fills it by changing data, never by touching the DOM.' },
+    { name: 'vue/main.ts', note: '入口。', noteEn: 'Entry point.' },
+    { name: 'tickets-skill.ts', note: '和界面无关的业务技能（查 / 建 / 关工单），React、Vue 两版共用。', noteEn: 'Business skills that do not depend on the UI (list / create / close tickets), shared by the React and Vue versions.' },
+    { name: 'data.ts', note: '数据层（相当于 store / 接口）：技能写进来，组件订阅后刷新。', noteEn: 'The data layer (think store / API): skills write to it, components subscribe and re-render.' },
   ],
 };
 
@@ -171,7 +171,7 @@ export async function buildDemoVariants(outdir: string, options: { minify?: bool
     built.push(name);
   }
   const sources: Record<string, { name: string; note: string; code: string }[]> = {};
-  for (const v of built) sources[v] = await Promise.all(DEMO_SOURCES[v]!.map(async (f) => ({ ...f, code: (await readFile(DEMO + f.name, 'utf8')).replace('<!--MINDWIRE_SDK-->', '<script src="https://<智能体地址>/page-sdk.js"></script>') })));
+  for (const v of built) sources[v] = await Promise.all(DEMO_SOURCES[v]!.map(async (f) => ({ ...f, code: (await readFile(DEMO + f.name, 'utf8')).replace('<!--MINDWIRE_SDK-->', '<script src="https://<agent-host>/page-sdk.js"></script>') })));
   await Bun.write(outdir + 'sources.json', JSON.stringify(sources));
   outputs.push(outdir + 'sources.json');
   return outputs;

@@ -3,7 +3,7 @@
 import { tx } from './data.ts';
 
 export type Variant = 'vanilla' | 'react' | 'vue';
-type Source = { name: string; code: string; note?: string };
+type Source = { name: string; code: string; note?: string; noteEn?: string };
 
 const PAGES: Record<Variant, { label: string; href: string }> = {
   vanilla: { label: tx('原生 JS', 'Vanilla JS'), href: 'index.html' },
@@ -78,7 +78,7 @@ function openSource(variants: Variant[], sources: Record<Variant, Source[]>, sta
 
   const showFile = (list: Source[], i: number) => {
     files.querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', j === i));
-    body.replaceChildren(...(list[i]!.note ? [h('p', { className: 'src-note', textContent: list[i]!.note })] : []), renderCode(list[i]!.code));
+    body.replaceChildren(...(list[i]!.note ? [h('p', { className: 'src-note', textContent: tx(list[i]!.note!, list[i]!.noteEn ?? list[i]!.note!) })] : []), renderCode(list[i]!.code));
     body.scrollTop = 0;
   };
   const showVariant = (v: Variant) => {

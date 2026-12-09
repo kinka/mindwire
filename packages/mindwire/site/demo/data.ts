@@ -10,13 +10,14 @@ export const EMPTY_DRAFT: Draft = { title: '', priority: 'P2', assignee: '' };
 /** 新建表单的草稿：filled 是智能体填过、用户还没改的字段（标黄）；byUser 表示用户自己点开的。 */
 export type DraftState = { fields: Draft; filled: Set<keyof Draft>; byUser?: boolean };
 export const PRIORITIES = ['P0', 'P1', 'P2'] as const;
-const KEY = 'mindwire-demo.tickets';
 
 // 界面语言，规则同 MindWire（?lang= > localStorage mindwire.lang > 浏览器语言）。
 const pick = (() => { try { return new URLSearchParams(location.search).get('lang') || localStorage.getItem('mindwire.lang') || navigator.language; } catch { return navigator.language; } })();
 export const zh = /^zh/i.test(pick || '');
 export const tx = (cn: string, en: string) => (zh ? cn : en);
 document.documentElement.lang = zh ? 'zh-CN' : 'en';
+// 中英文各存一份：种子数据跟语言走，切换语言不会看到另一种语言的工单
+const KEY = zh ? 'mindwire-demo.tickets' : 'mindwire-demo.tickets.en';
 
 const seed: Ticket[] = zh ? [
   { id: 'T-101', title: '登录页偶发白屏', priority: 'P0', status: 'open', assignee: '张三', createdAt: '2026-11-20' },
