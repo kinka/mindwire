@@ -1,0 +1,68 @@
+:root { color-scheme: light; font: 14px/1.5 -apple-system, "PingFang SC", system-ui, sans-serif; }
+body { margin: 0; background: #f6f7f9; color: #1f2328; }
+header { display: flex; align-items: center; gap: 16px; padding: 10px 20px; background: #24292f; color: #fff; }
+header b { font-size: 16px; }
+nav a { color: #c9d1d9; margin-right: 12px; text-decoration: none; }
+nav a.on { color: #fff; border-bottom: 2px solid #4493f8; }
+header .meta { margin-left: auto; font-size: 12px; color: #8b949e; }
+header button { background: #4493f8; color: #fff; border: 0; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+main { padding: 16px 20px; max-width: 900px; }
+table { border-collapse: collapse; width: 100%; background: #fff; }
+th, td { border-bottom: 1px solid #d8dee4; padding: 8px 10px; text-align: left; }
+.toolbar { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 10px; }
+.filters { display: flex; gap: 6px; }
+.filters button { border: 1px solid #d0d7de; background: #fff; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.filters button.on { background: #ddf4ff; border-color: #54aeff; }
+.new-btn { border: 1px solid #1f883d; background: #1f883d; color: #fff; border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+/* 非模态弹框：固定在左侧内容区上方，避开右侧的智能体面板，不加遮罩 */
+#new-dialog { position: fixed; inset: 96px auto auto 40px; margin: 0; padding: 0; border: 1px solid #d0d7de; border-radius: 10px; background: #fff; box-shadow: 0 12px 32px rgba(31,35,40,.18); z-index: 10; }
+#new-form { display: grid; gap: 8px; padding: 12px 14px; width: 340px; }
+#new-form .head { justify-content: space-between; }
+#new-form .head .x { border: 0; background: none; font-size: 18px; padding: 0 4px; color: #57606a; }
+#new-form label { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 8px; font-size: 13px; color: #57606a; }
+#new-form input, #new-form select { font: inherit; padding: 4px 6px; border: 1px solid #d0d7de; border-radius: 6px; }
+#new-form .ai-filled { background: #fff8c5; border-color: #d4a72c; }
+#new-form .ai-note { margin: 0; font-size: 12px; color: #9a6700; }
+#new-form .row, #detail .row { display: flex; gap: 8px; align-items: center; }
+#new-form button { border: 1px solid #d0d7de; background: #fff; border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+#new-form button.primary { background: #1f883d; border-color: #1f883d; color: #fff; }
+tr[id] { cursor: pointer; }
+tr[id]:hover { background: #f6f8fa; }
+tr.selected, tr.selected:hover { background: #ddf4ff; }
+#detail { margin-top: 12px; background: #fff; border: 1px solid #54aeff; border-radius: 8px; padding: 10px 12px; display: grid; gap: 4px; }
+#detail .row { justify-content: space-between; }
+#detail .row button { border: 0; background: none; font-size: 18px; cursor: pointer; color: #57606a; }
+#detail div:not(.row) { display: grid; grid-template-columns: 64px 1fr; font-size: 13px; }
+#detail div span { color: #57606a; }
+#detail .hint { margin: 4px 0 0; font-size: 12px; color: #57606a; }
+tr.flash { animation: flash 1.6s ease-out; }
+@keyframes flash { from { background: #fff8c5; } to { background: transparent; } }
+#wire-log { font: 11px/1.4 ui-monospace, monospace; color: #57606a; white-space: pre-wrap; max-height: 120px; overflow: auto; margin: 16px 20px; }
+
+/* 演示站点外壳：写法切换条和源码查看（site/demo/switcher.ts），和 MindWire 无关 */
+#demo-switcher { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 6px 20px; background: #eaeef2; border-bottom: 1px solid #d0d7de; font-size: 13px; }
+#demo-switcher .label { color: #57606a; }
+#demo-switcher a { color: #0969da; text-decoration: none; padding: 2px 10px; border-radius: 999px; border: 1px solid transparent; }
+#demo-switcher a.on { background: #fff; border-color: #54aeff; color: #1f2328; font-weight: 600; }
+#demo-switcher button { border: 1px solid #d0d7de; background: #fff; border-radius: 6px; padding: 2px 10px; cursor: pointer; font: inherit; }
+#demo-switcher .hint { margin-left: auto; color: #6e7781; font-size: 12px; }
+#src-dialog { width: min(1000px, 94vw); height: min(760px, 88vh); padding: 0; border: 1px solid #d0d7de; border-radius: 10px; box-shadow: 0 16px 48px rgba(31,35,40,.3); display: flex; flex-direction: column; }
+#src-dialog:not([open]) { display: none; }
+#src-dialog::backdrop { background: rgba(31,35,40,.4); }
+#src-dialog .src-head { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid #d8dee4; }
+#src-dialog .src-tabs { display: flex; gap: 4px; }
+#src-dialog .src-tabs button, #src-dialog .src-files button { border: 1px solid #d0d7de; background: #fff; border-radius: 6px; padding: 3px 10px; cursor: pointer; font: inherit; font-size: 13px; }
+#src-dialog .src-tabs button.on { background: #24292f; border-color: #24292f; color: #fff; }
+#src-dialog .src-files { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px; border-bottom: 1px solid #d8dee4; background: #f6f8fa; }
+#src-dialog .src-files button { font-family: ui-monospace, monospace; font-size: 12px; }
+#src-dialog .src-files button.on { background: #ddf4ff; border-color: #54aeff; }
+#src-dialog .src-legend { margin-left: auto; font-size: 12px; color: #57606a; }
+#src-dialog .src-legend::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 4px; background: #fff8c5; border: 1px solid #d4a72c; vertical-align: -1px; }
+#src-dialog .x { border: 0; background: none; font-size: 20px; cursor: pointer; color: #57606a; }
+#src-dialog .src-body { flex: 1; overflow: auto; }
+#src-dialog .src-note { margin: 0; padding: 8px 12px; font-size: 13px; color: #57606a; border-bottom: 1px dashed #d8dee4; }
+#src-dialog .src-code { margin: 0; padding: 8px 0; font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; counter-reset: n; }
+#src-dialog .src-line { display: block; padding: 0 12px 0 0; white-space: pre-wrap; word-break: break-word; }
+#src-dialog .src-line::before { content: attr(data-n); display: inline-block; width: 3.2em; padding-right: 10px; text-align: right; color: #8c959f; user-select: none; }
+#src-dialog .src-line.cm { color: #6e7781; }
+#src-dialog .src-line.mw { background: #fff8c5; }

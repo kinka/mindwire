@@ -3,6 +3,7 @@
 // 这里只有 import type，打出来的 biz.js 里不含任何 MindWire 代码。
 import type { ActionResult, ConfirmOutcome, InitOptions, MindWirePage, SkillDefinition } from '../../src/page/index.ts';
 import { createTicket, fillDraft, load, pageState, save, select, setFilter, snapshot, summary, tx, view, type Filter, type Ticket } from './tickets.ts';
+import { mountSwitcher } from './switcher.ts';
 
 // 允许哪些智能体连本页：MindWire 自己（面板）之外，本地还放行别的应用的智能体面板（见 examples/tickets/serve.ts 的 EXTRA_ORIGINS）。
 // 由服务端生成的 config.js 给出：examples/tickets/serve.ts，或 mindwire-serve 挂载的演示目录
@@ -147,3 +148,4 @@ const toggle = document.getElementById('toggle-agent') as HTMLButtonElement;
 toggle.textContent = tx('智能体（MindWire 浮层）', 'Agent (MindWire panel)');
 toggle.onclick = () => mw.toggle();
 (window as any).demo = { mw }; // 端到端测试用
+mountSwitcher('vanilla'); // 演示站点外壳：切换到 React / Vue 写法、查看源码

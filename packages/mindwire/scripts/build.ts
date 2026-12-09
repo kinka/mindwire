@@ -6,6 +6,7 @@
 //   await build({ consoleEntry: './src/main.ts', outdir: './dist' });
 // 整个站点（控制台 + 接入指南 + 工单 Demo + 安全说明）用 buildSite，见下文；命令行：bun scripts/build.ts --site <目录>
 import { cp, readFile, readdir, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
 const pkg = new URL('..', import.meta.url).pathname;
@@ -70,7 +71,9 @@ export async function buildSite(options: SiteOptions) {
   outputs.push(...demo.outputs.map((o) => o.path));
   const demoHtml = await readFile(site + 'demo/index.html', 'utf8');
   await Bun.write(out + 'demo/index.html', options.static ? demoHtml.replace('<!--MINDWIRE_SDK-->', '<script src="../page-sdk.js"></script>') : demoHtml);
-  outputs.push(out + 'demo/index.html');
+  await cp(site + 'demo/demo.css', out + 'demo/demo.css');
+  outputs.push(out + 'demo/index.html', out + 'demo/demo.css');
+  outputs.push(...await buildDemoVariants(out + 'demo/', { minify: options.minify }));
   if (options.static) {
     // mindwire-serve 动态生成的两个 config.js，这里按浏览器实际访问的地址算
     // 静态托管（GitHub Pages 默认给所有文件加 Access-Control-Allow-Origin: *）让浏览器安全探测失去判断依据，这里关掉；
@@ -91,6 +94,78 @@ export async function buildSite(options: SiteOptions) {
   }
   await cp(site + 'security', out + 'guide/security', { recursive: true });
   for (const file of await readdir(site + 'security')) outputs.push(out + 'guide/security/' + file);
+  return outputs;
+}
+
+const DEMO = pkg + 'site/demo/';
+// 演示页「查看源码」里列出的文件（相对 site/demo/），按阅读顺序
+const DEMO_SOURCES: Record<string, { name: string; note: string }[]> = {
+  vanilla: [
+    { name: 'index.html', note: '接入只要两行 <script>：page-sdk.js 由智能体那边提供，config.js 给出允许的智能体 origin。' },
+    { name: 'biz.ts', note: '技能定义 + 一次 MindWire.init。界面状态在 tickets.ts，技能直接调它的函数。' },
+    { name: 'tickets.ts', note: '界面本身：手写 DOM 渲染，和 MindWire 无关。' },
+  ],
+  react: [
+    { name: 'react/mindwire.ts', note: '接入层：模块顶层 init 一次；useSkills 在组件挂载时登记技能、卸载时注销，并把调用转发到最新一次渲染（避免闭包过期）。' },
+    { name: 'react/App.tsx', note: '页面视图技能：handler 里直接 setState；SPA 换视图用 pushState + page.setContext。' },
+    { name: 'react/StatsView.tsx', note: '跟着路由走的技能：统计页挂载时才有 stats。' },
+    { name: 'react/NewTicketDialog.tsx', note: '受控表单：智能体代填改的是 state，不碰 DOM。' },
+    { name: 'react/main.tsx', note: '入口。' },
+    { name: 'tickets-skill.ts', note: '和界面无关的业务技能（查 / 建 / 关工单），React、Vue 两版共用。' },
+    { name: 'data.ts', note: '数据层（相当于 store / 接口）：技能写进来，组件订阅后刷新。' },
+  ],
+  vue: [
+    { name: 'vue/mindwire.ts', note: '接入层：模块顶层 init 一次；useSkills 在 onMounted 登记、onUnmounted 注销。ref 永远是当前值，不需要转发。' },
+    { name: 'vue/App.vue', note: '页面视图技能：handler 里直接改 ref；SPA 换视图用 pushState + page.setContext。' },
+    { name: 'vue/StatsView.vue', note: '跟着路由走的技能：统计页挂载时才有 stats。' },
+    { name: 'vue/NewTicketDialog.vue', note: 'v-model 表单：智能体代填改的是数据，不碰 DOM。' },
+    { name: 'vue/main.ts', note: '入口。' },
+    { name: 'tickets-skill.ts', note: '和界面无关的业务技能（查 / 建 / 关工单），React、Vue 两版共用。' },
+    { name: 'data.ts', note: '数据层（相当于 store / 接口）：技能写进来，组件订阅后刷新。' },
+  ],
+};
+
+const resolvable = (dep: string) => { try { import.meta.resolve(dep); return true; } catch { return false; } };
+
+/** 把 .vue 单文件组件编译成 JS 的 Bun 插件（只给演示用，vue 是仓库的开发依赖）。 */
+const vuePlugin = (): import('bun').BunPlugin => ({
+  name: 'vue-sfc',
+  async setup(b) {
+    const { parse, compileScript } = await import('vue/compiler-sfc');
+    b.onLoad({ filter: /\.vue$/ }, async ({ path }) => {
+      const { descriptor, errors } = parse(await Bun.file(path).text(), { filename: path });
+      if (errors.length) throw errors[0];
+      const id = Bun.hash(path).toString(36);
+      return { contents: compileScript(descriptor, { id, inlineTemplate: true }).content, loader: 'ts' };
+    });
+  },
+});
+
+/**
+ * 工单台的 React / Vue 写法（site/demo/react.html、vue.html）和「查看源码」用的 sources.json。
+ * 这两版要 react / vue（仓库开发依赖），不随 npm 包发布：缺源码或依赖时跳过，切换条里也就只剩原生版。
+ */
+export async function buildDemoVariants(outdir: string, options: { minify?: boolean } = {}) {
+  const outputs: string[] = [];
+  const built: string[] = ['vanilla'];
+  const variants = { react: 'react/main.tsx', vue: 'vue/main.ts' } as const;
+  for (const [name, entry] of Object.entries(variants)) {
+    const dep = name === 'vue' ? 'vue/compiler-sfc' : 'react-dom/client';
+    if (!existsSync(DEMO + entry) || !resolvable(dep)) continue;
+    const result = await Bun.build({
+      entrypoints: [DEMO + entry], outdir, target: 'browser', minify: options.minify ?? true, sourcemap: 'linked', naming: `${name}.[ext]`,
+      plugins: name === 'vue' ? [vuePlugin()] : [],
+      define: { 'process.env.NODE_ENV': '"production"', __VUE_OPTIONS_API__: 'false', __VUE_PROD_DEVTOOLS__: 'false', __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false' },
+    });
+    if (!result.success) { for (const log of result.logs) console.error(log); throw new Error(`build ${name} demo failed`); }
+    await cp(DEMO + name + '.html', outdir + name + '.html');
+    outputs.push(...result.outputs.map((o) => o.path), outdir + name + '.html');
+    built.push(name);
+  }
+  const sources: Record<string, { name: string; note: string; code: string }[]> = {};
+  for (const v of built) sources[v] = await Promise.all(DEMO_SOURCES[v]!.map(async (f) => ({ ...f, code: (await readFile(DEMO + f.name, 'utf8')).replace('<!--MINDWIRE_SDK-->', '<script src="https://<智能体地址>/page-sdk.js"></script>') })));
+  await Bun.write(outdir + 'sources.json', JSON.stringify(sources));
+  outputs.push(outdir + 'sources.json');
   return outputs;
 }
 

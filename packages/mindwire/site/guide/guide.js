@@ -65,7 +65,7 @@ const page = init({
 // ${t('应用外壳：只初始化一次，带上全局都在的技能（不用 npm 时是 MindWire.init / MindWire.addSkills）', 'App shell: init once, with the skills that are always there (without npm: MindWire.init / MindWire.addSkills)')}
 init({ bizId: 'orders', agentUrl: ${JSON.stringify(consoleUrl.href)}, skills: [navSkill] });
 
-// ${t('订单详情：挂载时登记，卸载时注销（React 示例；Vue 在 onMounted / onUnmounted 里做同样的事）', 'Order detail: register on mount, unregister on unmount (React; in Vue do the same in onMounted / onUnmounted)')}
+// ${t('订单详情：挂载时登记，卸载时注销（React 示例；handler 要读 state 见下面「和 React / Vue 一起用」）', 'Order detail: register on mount, unregister on unmount (React; if handlers read state, see "Using it with React / Vue" below)')}
 useEffect(() => addSkills([orderDetailSkill, orderRefundSkill], { owner: 'OrderDetail' }), []);`,
   'scale-code': `init({
   bizId: 'orders',

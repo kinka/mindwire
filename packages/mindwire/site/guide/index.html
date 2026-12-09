@@ -82,6 +82,15 @@
           <li><strong>粒度。</strong>每个 skill 会变成助手的一个工具，说明里带上它的全部 action。只登记当前界面用得上的技能；相关操作放进同一个 skill 的多个 action，比拆成许多小 skill 更省上下文。</li>
           <li><strong>登记者。</strong><code>addSkills(skills, { owner: 'OrderDetail' })</code> 记下是哪个模块登记的，id 冲突时报错里会写明。</li>
         </ul>
+        <h3 id="frameworks">和 React / Vue 一起用</h3>
+        <p>不需要适配包：<code>init</code>、<code>addSkills</code>、<code>setContext</code> 配上框架自己的生命周期就够了。<a href="../demo/">工单 Demo</a> 顶部可以在原生 JS / React / Vue 三种写法之间切换，点「查看源码」看每种写法接 MindWire 的那几行。</p>
+        <ul class="notes">
+          <li><strong>init 放在模块顶层。</strong>不放进组件：组件会反复渲染，React StrictMode 下 effect 还会跑两遍。用 npm 包时要显式传 <code>agentUrl</code>。</li>
+          <li><strong>改状态，不改 DOM。</strong>助手代填表单，就是改受控组件或 <code>v-model</code> 绑定的数据；直接写 <code>input.value</code> 会在下次渲染时被覆盖。</li>
+          <li><strong>React 的闭包。</strong>技能只在挂载时登记一次，handler 读到的是那次渲染的 state。Demo 里的 <code>useSkills</code> 把调用转发到最新一次渲染，handler 里可以直接用当前的 state 和 setState。Vue 的 ref 永远是当前值，<code>onMounted</code> 登记、<code>onUnmounted</code> 注销即可。</li>
+          <li><strong>单页路由。</strong><code>pushState</code> 换视图不刷新页面，动作用 <code>sideEffect: 'ui'</code>，不需要 <code>afterReply</code>；换完调 <code>page.setContext({ pageKind })</code>。</li>
+          <li><strong>SSR。</strong><code>init</code> 只在浏览器里跑：Next.js 放在 <code>'use client'</code> 组件的 <code>useEffect</code> 里，Nuxt 写成 <code>plugins/mindwire.client.ts</code>。</li>
+        </ul>
       </div>
     </section>
     <section class="step" aria-labelledby="scale">

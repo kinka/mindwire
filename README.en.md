@@ -70,9 +70,35 @@ npx @kinka/pagewire-relay --port 8010  # the MCP relay (Node ≥ 20)
 import { init, addSkills } from '@kinka/mindwire/page';
 
 init({ bizId: 'orders', agentUrl: 'https://agents.example.com/mindwire/', skills: [navSkill] });
-// modules register their own skills while mounted
+// modules register their own skills while mounted (see "Using it with React / Vue" below)
 useEffect(() => addSkills([orderDetailSkill, refundSkill], { owner: 'OrderDetail' }), []);
 ```
+
+## Using it with React / Vue
+
+No adapter package needed: `@kinka/mindwire/page` has no dependencies, and three primitives (`init`, `addSkills`, `setContext`) plus the framework's own lifecycle are enough. The [live demo](https://kinka.github.io/mindwire/demo/) switches between vanilla JS, React and Vue versions of the same page, and "View source" shows the lines each one uses to wire up MindWire (source in [`site/demo/`](packages/mindwire/site/demo/)).
+
+- **Call `init` once at module scope**, not inside a component. Components re-render and React StrictMode runs effects twice; a second `init` returns the existing instance and ignores the skills passed to it. With the npm package there is no `<script src>` to infer the agent from, so pass `agentUrl`.
+- **Skills follow components**: `addSkills` on mount, call the returned function on unmount. Change route or close a dialog, and those skills are gone from the model's tools on the next turn.
+- **Handlers change state, not the DOM**: "fill in the form" means updating controlled-component / `v-model` data; writing `input.value` gets overwritten on the next render.
+- **Writes go through your store / API**, so subscribed components refresh on their own. Skills unrelated to the UI (query, create) go in `init`'s `skills`.
+- **SPA route changes are `sideEffect: 'ui'`**: `pushState` keeps the page instance, so no `navigation` + `afterReply` (that's for full-page jumps). Call `page.setContext({ pageKind })` afterwards.
+- **SSR**: `init` runs in the browser only. Next.js: a `'use client'` component's `useEffect`; Nuxt: `plugins/mindwire.client.ts`.
+
+One React gotcha: a skill registered once on mount sees the state of that render (stale closure). The demo's `useSkills` forwards each call to the latest render, so handlers can use current state and setters directly:
+
+```tsx
+export const page = init({ bizId: 'tickets', agentUrl: 'https://agents.example.com/mindwire/', skills: [ticketsSkill] });
+
+export function useSkills(skills: SkillDefinition[], owner?: string) {
+  const latest = useRef(skills);
+  useLayoutEffect(() => { latest.current = skills; });               // point at this render's skills
+  const shape = skills.map((s) => `${s.id}:${Object.keys(s.actions)}`).join('|');
+  useEffect(() => addSkills(forwardTo(latest), { owner }), [shape]); // re-register only when ids / actions change
+}
+```
+
+Full version in [`site/demo/react/mindwire.ts`](packages/mindwire/site/demo/react/mindwire.ts). Vue refs are always current, so the composable is just `onMounted(() => { off = addSkills(skills, { owner }) })` + `onUnmounted(() => off?.())`.
 
 ## How it works
 

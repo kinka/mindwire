@@ -55,7 +55,7 @@ packages/mindwire/        @kinka/mindwire：技能规范（core）、页面 SDK�
 packages/pagewire/        @kinka/pagewire：浏览器 connector，把页面技能接到 MCP 中继
 packages/pagewire-relay/  @kinka/pagewire-relay：MCP 中继服务（独立运行：pagewire-relay --port 8010）
 packages/mindwire/site/   站点：首页入口、接入指南、工单 Demo、安全说明（随 npm 包发布，buildSite 构建）
-examples/tickets/         本地两 origin 的 dev 服务（工单台源文件在 site/demo/）
+examples/tickets/         本地两 origin 的 dev 服务（工单台源文件在 site/demo/；react/、vue/ 是同一页面的框架写法，不随 npm 包发布）
 ```
 
 `@kinka/mindwire` 按子路径分层，每层都能单独用：
@@ -223,6 +223,50 @@ page.setScenes([...], { placement: 'panel' }); // SPA 换页时换一组胶囊�
 只要协议、自己嵌智能体时，传 `panel: false`。打包的项目用 `import { init } from '@kinka/mindwire/page'`。
 
 一个页面只挂一份：重复调 `MindWire.init` 返回已有实例，直接调 `exposePage` 也一样（登记在 `window` 上，页面里有两份 `page-sdk.js` 或两个包也互相看得见）。要换业务用 `setContext({ bizId })` / `update({ bizId })`，或先 `destroy()` / `stop()`。两份同时暴露时，智能体的握手和调用两边都会回，调用会随机失败。
+
+### 和 React / Vue 一起用
+
+不需要适配包：`@kinka/mindwire/page` 没有依赖，三个原语（`init`、`addSkills`、`setContext`）配上框架自己的生命周期就够了。[在线 Demo](https://kinka.github.io/mindwire/demo/) 顶部可以在原生 JS / React / Vue 三种写法之间切换，「查看源码」能看到每种写法接 MindWire 的那几行（源码在 [`site/demo/`](packages/mindwire/site/demo/)）。
+
+几条原则：
+
+1. **`init` 在模块顶层调一次**，不放进组件。组件会反复渲染，React StrictMode 下 effect 还会跑两遍；重复 `init` 只会拿回已有实例，传进去的技能不生效。用 npm 包时没有 `<script src>` 可推断智能体地址，要显式传 `agentUrl`。
+2. **技能跟着组件走**：挂载时 `addSkills`，卸载时调它返回的注销函数。换路由、关弹窗，对应的技能下一轮就从模型的工具列表里消失。
+3. **handler 改状态，不改 DOM**：智能体「代填表单」就是改受控组件 / `v-model` 绑定的数据；直接写 `input.value` 会在下次渲染时被框架覆盖回去。
+4. **写操作走 store / 接口**：技能写进去，订阅它的组件自然刷新（React 用 `useSyncExternalStore`，Vue 用 ref）。和界面无关的技能（查询、新建）放进 `init` 的 `skills`，不必挂在组件上。
+5. **SPA 换视图用 `sideEffect: 'ui'`**：`history.pushState` 不刷新页面，页面实例不变，不需要 `navigation` + `afterReply`（那是整页跳转用的）。换完调 `page.setContext({ pageKind })`，让智能体知道现在在哪一页。
+6. **SSR**：`init` 只在浏览器里跑。Next.js 放在 `'use client'` 组件的 `useEffect` 或客户端入口里；Nuxt 写成 `plugins/mindwire.client.ts`。
+
+React 有一个坑：技能只在挂载时登记一次，handler 里读的是那一次渲染的 state（闭包过期）。Demo 里的 `useSkills` 把调用转发到最新一次渲染，handler 就可以直接用当前的 state 和 setState：
+
+```tsx
+// mindwire.ts
+export const page = init({ bizId: 'tickets', agentUrl: 'https://agents.example.com/mindwire/', skills: [ticketsSkill] });
+
+export function useSkills(skills: SkillDefinition[], owner?: string) {
+  const latest = useRef(skills);
+  useLayoutEffect(() => { latest.current = skills; });               // 每次渲染后指向最新的技能对象
+  const shape = skills.map((s) => `${s.id}:${Object.keys(s.actions)}`).join('|');
+  useEffect(() => addSkills(forwardTo(latest), { owner }), [shape]); // 只在技能 id / action 名变化时重新登记
+}
+
+// 组件里
+useSkills([{ id: 'view', state: () => ({ selected }), actions: {
+  select: { sideEffect: 'ui', handler: (p) => { setSelected(String(p.id)); return { ok: true }; } },
+} }], 'App');
+```
+
+`forwardTo` 把 `handler`、`available`、`state`、`confirm` 都包一层，调用时去 `latest.current` 里找同名的那个，完整实现见 [`site/demo/react/mindwire.ts`](packages/mindwire/site/demo/react/mindwire.ts)。Vue 的 ref 永远是当前值，没有这个问题：
+
+```ts
+export function useSkills(skills: SkillDefinition[], owner?: string) {
+  let off: (() => void) | undefined;
+  onMounted(() => { off = addSkills(skills, { owner }); });
+  onUnmounted(() => off?.());
+}
+```
+
+开发时的热更新（Vite HMR）重新执行模块，`init` 拿回的还是旧实例，组件里登记的技能照常随组件重建；改了 `init` 里的技能需要刷新页面。
 
 ## 智能体：部署和扩展
 

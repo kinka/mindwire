@@ -82,6 +82,15 @@
           <li><strong>Granularity.</strong> Each skill becomes one tool for the agent, with all its actions in the description. Register only skills the current screen can use; related operations as actions of one skill cost less context than many small skills.</li>
           <li><strong>Owner.</strong> <code>addSkills(skills, { owner: 'OrderDetail' })</code> records which module registered them, and an id clash names it in the error.</li>
         </ul>
+        <h3 id="frameworks">Using it with React / Vue</h3>
+        <p>No adapter package needed: <code>init</code>, <code>addSkills</code> and <code>setContext</code> plus the framework's own lifecycle are enough. The <a href="../demo/">tickets demo</a> switches between vanilla JS, React and Vue versions of the same page; "View source" shows the lines each one uses to wire up MindWire.</p>
+        <ul class="notes">
+          <li><strong>init at module scope.</strong> Not inside a component: components re-render, and React StrictMode runs effects twice. With the npm package, pass <code>agentUrl</code>.</li>
+          <li><strong>Change state, not the DOM.</strong> When the agent fills in a form, update the controlled-component or <code>v-model</code> data; writing <code>input.value</code> is overwritten on the next render.</li>
+          <li><strong>React closures.</strong> A skill registered once on mount sees the state of that render. The demo's <code>useSkills</code> forwards each call to the latest render, so handlers can use current state and setters. Vue refs are always current: register in <code>onMounted</code>, unregister in <code>onUnmounted</code>.</li>
+          <li><strong>SPA routes.</strong> A <code>pushState</code> view change keeps the page, so the action is <code>sideEffect: 'ui'</code> with no <code>afterReply</code>; call <code>page.setContext({ pageKind })</code> afterwards.</li>
+          <li><strong>SSR.</strong> <code>init</code> runs in the browser only: in Next.js, a <code>'use client'</code> component's <code>useEffect</code>; in Nuxt, <code>plugins/mindwire.client.ts</code>.</li>
+        </ul>
       </div>
     </section>
     <section class="step" aria-labelledby="scale">

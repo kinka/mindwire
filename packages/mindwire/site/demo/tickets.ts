@@ -1,30 +1,8 @@
-// 演示用的业务：工单台的数据和渲染（biz.ts 用 MindWire page SDK 接入）。
-// 数据存在本 origin 的 localStorage，代表「页面用自己的登录态访问的业务后端」。
-export type Ticket = { id: string; title: string; priority: 'P0' | 'P1' | 'P2'; status: 'open' | 'closed'; assignee: string; note?: string; createdAt: string };
-const KEY = 'mindwire-demo.tickets';
-
-// 界面语言，规则同 MindWire（?lang= > localStorage mindwire.lang > 浏览器语言）。业务页不引 MindWire 代码，所以自己判断。
-const pick = (() => { try { return new URLSearchParams(location.search).get('lang') || localStorage.getItem('mindwire.lang') || navigator.language; } catch { return navigator.language; } })();
-export const zh = /^zh/i.test(pick || '');
-export const tx = (cn: string, en: string) => (zh ? cn : en);
-document.documentElement.lang = zh ? 'zh-CN' : 'en';
-
-const seed: Ticket[] = zh ? [
-  { id: 'T-101', title: '登录页偶发白屏', priority: 'P0', status: 'open', assignee: '张三', createdAt: '2026-11-20' },
-  { id: 'T-102', title: '导出 Excel 中文乱码', priority: 'P1', status: 'open', assignee: '李四', createdAt: '2026-11-21' },
-  { id: 'T-103', title: '首页 banner 图片模糊', priority: 'P2', status: 'closed', assignee: '王五', createdAt: '2026-11-18', note: '已换 2x 图' },
-  { id: 'T-104', title: '行情推送延迟超过 3 秒', priority: 'P0', status: 'open', assignee: '张三', createdAt: '2026-11-24' },
-] : [
-  { id: 'T-101', title: 'Login page sometimes goes blank', priority: 'P0', status: 'open', assignee: 'Ann', createdAt: '2026-11-20' },
-  { id: 'T-102', title: 'Excel export garbles non-ASCII text', priority: 'P1', status: 'open', assignee: 'Bob', createdAt: '2026-11-21' },
-  { id: 'T-103', title: 'Home page banner image is blurry', priority: 'P2', status: 'closed', assignee: 'Cara', createdAt: '2026-11-18', note: 'Swapped in a 2x image' },
-  { id: 'T-104', title: 'Price feed lags more than 3 seconds', priority: 'P0', status: 'open', assignee: 'Ann', createdAt: '2026-11-24' },
-];
-export const load = (): Ticket[] => { try { return JSON.parse(localStorage.getItem(KEY) ?? '') as Ticket[]; } catch { return structuredClone(seed); } };
-export const save = (list: Ticket[]) => { localStorage.setItem(KEY, JSON.stringify(list)); render(); };
+// 原生 JS 版工单台的渲染（biz.ts 用 MindWire page SDK 接入）。数据层在 data.ts，三个版本共用。
+import { EMPTY_DRAFT, createTicket, load, save, statusText, subscribe, summary, tx, zh, type Draft, type Filter, type Ticket } from './data.ts';
+export { createTicket, load, save, summary, tx, type Filter, type Ticket };
 
 export const view = new URLSearchParams(location.search).get('view') === 'stats' ? 'stats' : 'list';
-export type Filter = 'all' | 'open' | 'closed';
 let filter: Filter = 'all';
 export const getFilter = () => filter;
 export function setFilter(next: Filter) { filter = next; render(); }
@@ -36,8 +14,7 @@ export const getSelected = () => selected;
 export function select(id: string | null) { selected = id; render(); }
 
 // ---------- 新建表单：用户自己填，或智能体 draft 代填（只填不提交） ----------
-type Draft = { title: string; priority: Ticket['priority']; assignee: string };
-const EMPTY: Draft = { title: '', priority: 'P2', assignee: '' };
+const EMPTY: Draft = EMPTY_DRAFT;
 let draft: Draft | null = null;          // null = 表单收着
 let filledByAgent = new Set<keyof Draft>(); // 智能体填过、用户还没改的字段：高亮出来请用户检查
 export const getDraft = () => draft && { ...draft, filledByAgent: [...filledByAgent] };
@@ -53,15 +30,6 @@ export function fillDraft(fields: Partial<Draft>) {
   renderDialog();
 }
 
-/** 新建一张（表单提交和 create 技能共用）。 */
-export function createTicket(fields: Draft): Ticket {
-  const list = load();
-  const id = `T-${Math.max(100, ...list.map((t) => Number(t.id.slice(2)))) + 1}`;
-  const ticket: Ticket = { id, title: fields.title.slice(0, 80), priority: fields.priority, status: 'open', assignee: fields.assignee || tx('未指派', 'Unassigned'), createdAt: new Date().toISOString().slice(0, 10) };
-  save([...list, ticket]);
-  return ticket;
-}
-
 /** index.html 里写死的中文：英文界面时换掉。 */
 function localizeHeader() {
   if (zh) return;
@@ -70,7 +38,6 @@ function localizeHeader() {
   const meta = document.querySelector('header .meta'); if (meta?.firstChild) meta.firstChild.textContent = 'MindWire page instance ';
 }
 
-const statusText = (t: Ticket) => (t.status === 'open' ? tx('未关闭', 'Open') : tx('已关闭', 'Closed'));
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...children: (Node | string)[]) => {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
@@ -163,9 +130,8 @@ export function render() {
   const detail = detailView(list);
   app.replaceChildren(el('h2', { textContent: tx('工单列表', 'Tickets') }), el('div', { className: 'toolbar' }, filters, newButton()), table, ...(detail ? [detail] : []));
 }
+subscribe(render);
 render();
-
-export const summary = (t: Ticket) => ({ id: t.id, title: t.title, priority: t.priority, status: t.status, assignee: t.assignee });
 
 /** 每轮附给模型的页面状态：在哪、选中了哪张、表单填到哪了。要短。 */
 export const pageState = () => {
