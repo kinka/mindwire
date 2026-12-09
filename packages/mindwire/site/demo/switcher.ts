@@ -58,8 +58,10 @@ export async function mountSwitcher(current: Variant) {
   let sources: Partial<Record<Variant, Source[]>> = {};
   try { sources = await (await fetch('sources.json', { cache: 'no-store' })).json(); } catch { /* 开发时没生成也能用 */ }
   for (const [v, a] of links) if (v !== current && !sources[v]) a.remove();
+  // 只构建了一种写法（例如从 npm 包构建，React / Vue 源码不在包里）：没得切换，就别再招呼用户「换个技术栈」
+  if (seg.children.length < 2) { seg.remove(); bar.querySelector('.pitch')?.remove(); }
   const withSource = (Object.keys(PAGES) as Variant[]).filter((v) => sources[v]?.length);
-  if (!sources[current]?.length) { btn.remove(); return; }
+  if (!sources[current]?.length) { btn.remove(); if (!bar.querySelector('.seg')) bar.remove(); return; }
   btn.disabled = false;
   btn.onclick = () => openSource(withSource, sources as Record<Variant, Source[]>, current);
 }
