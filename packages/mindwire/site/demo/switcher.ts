@@ -33,24 +33,35 @@ function renderCode(code: string) {
   return pre;
 }
 
+const BADGE: Record<Variant, string> = { vanilla: 'JS', react: '⚛', vue: 'V' };
+
 export async function mountSwitcher(current: Variant) {
+  // 先画出来（三种都在），sources.json 回来后再去掉没构建的写法，避免页面跳动、按钮晚出现
+  const seg = h('nav', { className: 'seg' });
+  seg.setAttribute('aria-label', tx('切换前端框架', 'Switch framework'));
+  const links = new Map<Variant, HTMLAnchorElement>();
+  for (const v of Object.keys(PAGES) as Variant[]) {
+    const a = h('a', { href: PAGES[v].href + location.search, className: `v-${v}${v === current ? ' on' : ''}` },
+      h('i', { textContent: BADGE[v] }), PAGES[v].label);
+    if (v === current) a.setAttribute('aria-current', 'page');
+    links.set(v, a);
+    seg.append(a);
+  }
+  const btn = h('button', { type: 'button', className: 'src-btn', disabled: true }, h('i', { textContent: '</>' }), tx('看接入源码', 'View the wiring'));
+  const bar = h('div', { id: 'demo-switcher' },
+    h('div', { className: 'pitch' },
+      h('b', { textContent: tx('换个技术栈看看', 'Try another stack') }),
+      h('span', { textContent: tx('同一个工单台，分别用原生 JS、React、Vue 写成，接入 MindWire 的方式一样', 'The same tickets page built with vanilla JS, React and Vue, wired to MindWire the same way') })),
+    seg, btn);
+  document.body.prepend(bar);
+
   let sources: Partial<Record<Variant, Source[]>> = {};
   try { sources = await (await fetch('sources.json', { cache: 'no-store' })).json(); } catch { /* 开发时没生成也能用 */ }
-  const available = (Object.keys(PAGES) as Variant[]).filter((v) => v === current || sources[v]);
-
-  const bar = h('div', { id: 'demo-switcher' }, h('span', { className: 'label' }, tx('同一个页面的三种写法：', 'Same page, three ways:')));
-  for (const v of available) {
-    const a = h('a', { href: PAGES[v].href + location.search, textContent: PAGES[v].label });
-    if (v === current) a.className = 'on';
-    bar.append(a);
-  }
-  if (sources[current]?.length) {
-    const btn = h('button', { type: 'button', textContent: tx('查看源码', 'View source') });
-    btn.onclick = () => openSource(available.filter((v) => sources[v]?.length), sources as Record<Variant, Source[]>, current);
-    bar.append(btn);
-  }
-  bar.append(h('span', { className: 'hint', textContent: tx('智能体用的技能 id 和动作都一样，换写法后可以问同样的问题', 'Same skill ids and actions in every version, so the same questions work') }));
-  document.body.prepend(bar);
+  for (const [v, a] of links) if (v !== current && !sources[v]) a.remove();
+  const withSource = (Object.keys(PAGES) as Variant[]).filter((v) => sources[v]?.length);
+  if (!sources[current]?.length) { btn.remove(); return; }
+  btn.disabled = false;
+  btn.onclick = () => openSource(withSource, sources as Record<Variant, Source[]>, current);
 }
 
 function openSource(variants: Variant[], sources: Record<Variant, Source[]>, start: Variant) {

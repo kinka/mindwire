@@ -40,12 +40,24 @@ tr.flash { animation: flash 1.6s ease-out; }
 #wire-log { font: 11px/1.4 ui-monospace, monospace; color: #57606a; white-space: pre-wrap; max-height: 120px; overflow: auto; margin: 16px 20px; }
 
 /* 演示站点外壳：写法切换条和源码查看（site/demo/switcher.ts），和 MindWire 无关 */
-#demo-switcher { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 6px 20px; background: #eaeef2; border-bottom: 1px solid #d0d7de; font-size: 13px; }
-#demo-switcher .label { color: #57606a; }
-#demo-switcher a { color: #0969da; text-decoration: none; padding: 2px 10px; border-radius: 999px; border: 1px solid transparent; }
-#demo-switcher a.on { background: #fff; border-color: #54aeff; color: #1f2328; font-weight: 600; }
-#demo-switcher button { border: 1px solid #d0d7de; background: #fff; border-radius: 6px; padding: 2px 10px; cursor: pointer; font: inherit; }
-#demo-switcher .hint { margin-left: auto; color: #6e7781; font-size: 12px; }
+/* 放左边：右侧会被展开的智能体面板盖住；用浅色带和下面的深色页头区分开 */
+#demo-switcher { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; padding: 10px 20px; background: linear-gradient(90deg, #e8f2ff, #eaf8f0 60%, #fdf8e1); color: #1f2328; border-bottom: 1px solid #d0d7de; }
+#demo-switcher .pitch { display: grid; gap: 1px; }
+#demo-switcher .pitch b { font-size: 14px; }
+#demo-switcher .pitch b::before { content: '⇄'; display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: 6px; border-radius: 50%; background: #1f883d; color: #fff; font-size: 12px; vertical-align: 1px; }
+#demo-switcher .pitch span { font-size: 12px; color: #57606a; }
+#demo-switcher .seg { display: flex; gap: 4px; padding: 4px; background: #fff; border: 1px solid #d0d7de; border-radius: 12px; box-shadow: 0 1px 3px rgba(31,35,40,.08); }
+#demo-switcher .seg a { --c: #f7df1e; --ink: #1f2328; display: flex; align-items: center; gap: 8px; padding: 5px 14px 5px 6px; border-radius: 9px; color: #57606a; text-decoration: none; font-weight: 600; font-size: 14px; transition: background .15s, color .15s; }
+#demo-switcher .seg a.v-react { --c: #20232a; --ink: #61dafb; }
+#demo-switcher .seg a.v-vue { --c: #42b883; --ink: #fff; }
+#demo-switcher .seg a i { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--c); color: var(--ink); font: 700 12px/1 ui-monospace, monospace; font-style: normal; }
+#demo-switcher .seg a.v-react i { font-size: 19px; }
+#demo-switcher .seg a:hover { background: #f3f4f6; color: #1f2328; }
+#demo-switcher .seg a.on { background: #24292f; color: #fff; }
+#demo-switcher .src-btn { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border: 0; border-radius: 10px; background: #1f883d; color: #fff; font: inherit; font-weight: 600; cursor: pointer; box-shadow: 0 1px 3px rgba(31,35,40,.15); }
+#demo-switcher .src-btn i { font: 700 12px/1 ui-monospace, monospace; font-style: normal; opacity: .85; }
+#demo-switcher .src-btn:hover:not(:disabled) { background: #1a7f37; }
+#demo-switcher .src-btn:disabled { opacity: .5; cursor: default; }
 #src-dialog { width: min(1000px, 94vw); height: min(760px, 88vh); padding: 0; border: 1px solid #d0d7de; border-radius: 10px; box-shadow: 0 16px 48px rgba(31,35,40,.3); display: flex; flex-direction: column; }
 #src-dialog:not([open]) { display: none; }
 #src-dialog::backdrop { background: rgba(31,35,40,.4); }
