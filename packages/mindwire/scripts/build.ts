@@ -127,6 +127,12 @@ const DEMO_SOURCES: Record<string, { name: string; note: string }[]> = {
 
 const resolvable = (dep: string) => { try { import.meta.resolve(dep); return true; } catch { return false; } };
 
+/** 演示源码写的是 npm 用法 import '@kinka/mindwire/page'，构建时指到包里的源码（不依赖包自引用解析，CI 上的 Bun 解析不到）。 */
+const selfPlugin: import('bun').BunPlugin = {
+  name: 'mindwire-self',
+  setup(b) { b.onResolve({ filter: /^@kinka\/mindwire\/page$/ }, () => ({ path: pkg + 'src/page/index.ts' })); },
+};
+
 /** 把 .vue 单文件组件编译成 JS 的 Bun 插件（只给演示用，vue 是仓库的开发依赖）。 */
 const vuePlugin = (): import('bun').BunPlugin => ({
   name: 'vue-sfc',
@@ -154,7 +160,7 @@ export async function buildDemoVariants(outdir: string, options: { minify?: bool
     if (!existsSync(DEMO + entry) || !resolvable(dep)) continue;
     const result = await Bun.build({
       entrypoints: [DEMO + entry], outdir, target: 'browser', minify: options.minify ?? true, sourcemap: 'linked', naming: `${name}.[ext]`,
-      plugins: name === 'vue' ? [vuePlugin()] : [],
+      plugins: [selfPlugin, ...(name === 'vue' ? [vuePlugin()] : [])],
       define: { 'process.env.NODE_ENV': '"production"', __VUE_OPTIONS_API__: 'false', __VUE_PROD_DEVTOOLS__: 'false', __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false' },
     });
     if (!result.success) { for (const log of result.logs) console.error(log); throw new Error(`build ${name} demo failed`); }
