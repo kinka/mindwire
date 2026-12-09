@@ -2,7 +2,9 @@
 
 # MindWire
 
-**让智能体直接调用网页的功能，而不是看着屏幕去点。**
+**页面开口，智能体动手。**
+
+网页声明自己能做什么（查数据、填表单、切页面……），智能体在用户的登录态里直接调用，不用看着屏幕去猜；写操作由用户确认。
 
 [在线 Demo](https://kinka.github.io/mindwire/) · [English](README.en.md) · [npm](https://www.npmjs.com/package/@kinka/mindwire) · MIT
 

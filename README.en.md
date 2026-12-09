@@ -2,7 +2,9 @@
 
 # MindWire
 
-**Let AI agents call your web app's functions, instead of clicking its pixels.**
+**Your page speaks. The agent acts.**
+
+A web page declares what it can do (read data, fill a form, switch views…), and an agent calls it directly with the user's session instead of guessing from pixels. Writes wait for the user's approval.
 
 [Live demo](https://kinka.github.io/mindwire/) · [中文](README.md) · [npm](https://www.npmjs.com/package/@kinka/mindwire) · MIT
 
