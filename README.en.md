@@ -1,4 +1,7 @@
-<img src="design/icon/mindwire-icon.svg" width="96" alt="MindWire">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="design/icon/mindwire-flip-dark.gif">
+  <img src="design/icon/mindwire-flip-light.gif" width="120" alt="MindWire: turn the m upside down and it is a w, Mind ↔ Wire">
+</picture>
 
 # MindWire
 
