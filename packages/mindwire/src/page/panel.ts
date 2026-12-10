@@ -51,21 +51,24 @@ export type Panel = {
 
 const CSS = `
 :host { all: initial; }
-.fab { position: fixed; bottom: 24px; width: 52px; height: 52px; border-radius: 50%; border: 0; cursor: pointer;
+.fab { position: fixed; bottom: 24px; width: 52px; height: 52px; border-radius: 50%; border: 0; cursor: pointer; touch-action: none; user-select: none;
   background: var(--fab-bg, #08112a); color: var(--fab-fg, #fbf0df); font: 22px/52px -apple-system, system-ui, sans-serif; text-align: center;
   display: flex; align-items: center; justify-content: center;
   box-shadow: 0 6px 18px rgba(8,17,42,.28), 0 0 0 1px rgba(255,255,255,.08) inset; transition: transform .15s; padding: 0; }
-.fab:hover { transform: scale(1.06); }
+.fab:hover:not(.dragging) { transform: scale(1.06); }
+.fab.dragging { cursor: grabbing; transition: none; }
 .fab svg { width: 32px; height: auto; display: block; }
 /* 彩蛋：m 倒过来就是 w（Mind ↔ Wire）。只转默认图标，业务页自定义的不动 */
 .fab.mark svg { transition: transform .7s cubic-bezier(.34, 1.8, .5, 1); }
-.fab.mark:hover svg { transform: rotate(180deg); }
-.tip { position: fixed; bottom: 50px; transform: translateY(50%) translateX(var(--tip-dx, 4px)); pointer-events: none; opacity: 0;
+.fab.mark:hover:not(.dragging) svg { transform: rotate(180deg); }
+.tip { position: fixed; bottom: 50px; transform: translateY(var(--tip-ty, 50%)) translateX(var(--tip-dx, 4px)); pointer-events: none; opacity: 0;
   width: max-content; max-width: 220px; padding: 6px 10px; border-radius: 6px; background: #1f2328; color: #fff;
   font: 12px/1.5 var(--font, -apple-system, "PingFang SC", system-ui, sans-serif); box-shadow: 0 4px 14px rgba(0,0,0,.18);
   transition: opacity .12s, transform .12s; }
+.tip.placed { bottom: auto; --tip-ty: -50%; }
 .tip.right { right: 88px; } .tip.left { left: 88px; --tip-dx: -4px; }
-.fab:hover + .tip, .fab:focus-visible + .tip { opacity: 1; transform: translateY(50%); transition-delay: .25s; }
+.fab:hover + .tip, .fab:focus-visible + .tip { opacity: 1; transform: translateY(var(--tip-ty, 50%)); transition-delay: .25s; }
+.fab.dragging + .tip { opacity: 0; transition: none; }
 .grip { position: absolute; z-index: 2; touch-action: none; }
 .grip.w, .grip.e { top: 0; bottom: 0; width: 8px; cursor: ew-resize; } .grip.w { left: 0; } .grip.e { right: 0; }
 .grip.s { left: 14px; right: 14px; bottom: 0; height: 8px; cursor: ns-resize; }
@@ -168,8 +171,70 @@ export function createPanel(scope: string, src: () => string, agentOrigin: strin
     }
   };
   const resetLayout = () => { layout = {}; try { localStorage.removeItem(LAYOUT_KEY); } catch { /* 隐私模式 */ } applyLayout(); };
+
+  // 悬浮按钮位置：可拖到视口内任意位置，记住在 localStorage，窗口缩放时收进视口；气泡与场景胶囊跟着按钮走。
+  const FAB_SIZE = 52, FAB_MARGIN = 8, DRAG_THRESHOLD = 5;
+  const FAB_KEY = `${KEY}.fab`;
+  let fabPos: { x: number; y: number } | null = null;
+  try {
+    const saved = JSON.parse(localStorage.getItem(FAB_KEY) || 'null');
+    if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) fabPos = { x: saved.x, y: saved.y };
+  } catch { /* 隐私模式或脏数据 */ }
+  const saveFab = () => { try { if (fabPos) localStorage.setItem(FAB_KEY, JSON.stringify(fabPos)); } catch { /* 隐私模式 */ } };
+  const applyFab = () => {
+    if (!fabPos) return;
+    const x = Math.round(clamp(fabPos.x, FAB_MARGIN, innerWidth - FAB_SIZE - FAB_MARGIN));
+    const y = Math.round(clamp(fabPos.y, FAB_MARGIN, innerHeight - FAB_SIZE - FAB_MARGIN));
+    fabPos = { x, y };
+    Object.assign(fab.style, { left: `${x}px`, top: `${y}px`, right: 'auto', bottom: 'auto' });
+    const onLeft = x + FAB_SIZE / 2 < innerWidth / 2;
+    tip.className = `tip placed ${onLeft ? 'left' : 'right'}`;
+    Object.assign(tip.style, onLeft
+      ? { left: `${x + FAB_SIZE + 12}px`, right: 'auto', top: `${y + FAB_SIZE / 2}px` }
+      : { right: `${innerWidth - x + 12}px`, left: 'auto', top: `${y + FAB_SIZE / 2}px` });
+    const below = y < 160 && innerHeight - (y + FAB_SIZE) > y;
+    scenesBox.className = `scenes ${onLeft ? 'left' : 'right'}`;
+    Object.assign(scenesBox.style, {
+      ...(onLeft ? { left: `${x}px`, right: 'auto' } : { right: `${innerWidth - x - FAB_SIZE}px`, left: 'auto' }),
+      ...(below ? { top: `${y + FAB_SIZE + 12}px`, bottom: 'auto' } : { bottom: `${innerHeight - y + 12}px`, top: 'auto' }),
+    });
+  };
+
+  let suppressClick = false;
+  fab.onpointerdown = (down) => {
+    if (down.button !== 0) return;
+    const r = fab.getBoundingClientRect();
+    let moved = false;
+    const move = (e: PointerEvent) => {
+      const dx = e.clientX - down.clientX, dy = e.clientY - down.clientY;
+      if (!moved) {
+        if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+        moved = true;
+        fab.classList.add('dragging');
+        try { fab.setPointerCapture(down.pointerId); } catch { /* 合成指针 */ }
+      }
+      fabPos = { x: r.left + dx, y: r.top + dy };
+      applyFab();
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (!moved) return;
+      fab.classList.remove('dragging');
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 0);
+      saveFab();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
+
+  const onResize = () => { applyLayout(); applyFab(); };
   applyLayout();
-  addEventListener('resize', applyLayout);
+  applyFab();
+  addEventListener('resize', onResize);
 
   const inner = side === 'right' ? 'w' : 'e';
   for (const edge of ['w', 'e', 's', 'sw', 'se'] as const) {
@@ -304,7 +369,7 @@ export function createPanel(scope: string, src: () => string, agentOrigin: strin
       }));
       scenesBox.hidden = panel.isOpen() || !scenes.length;
     },
-    destroy() { dark.removeEventListener('change', paintTheme); removeEventListener('resize', applyLayout); window.removeEventListener('message', onMessage); host.remove(); iframe = null; },
+    destroy() { dark.removeEventListener('change', paintTheme); removeEventListener('resize', onResize); window.removeEventListener('message', onMessage); host.remove(); iframe = null; },
   };
 
   // 主题：token 写成 shadow 宿主上的 CSS 变量；深色（固定 dark，或 auto 且系统深色）叠加 dark 里的 token
@@ -320,7 +385,7 @@ export function createPanel(scope: string, src: () => string, agentOrigin: strin
   }
   dark.addEventListener('change', paintTheme);
 
-  fab.onclick = () => panel.toggle();
+  fab.onclick = () => { if (suppressClick) { suppressClick = false; return; } panel.toggle(); };
   const saved = remembered();
   if (saved === '1' || (saved === null && options.open)) show(true);
   return panel;

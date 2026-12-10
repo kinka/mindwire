@@ -38,6 +38,68 @@ export function clamp(l: Layout, vw: number, vh: number): Layout {
 /** 拖动时指针贴着屏幕边缘就停靠到那一侧。 */
 export const snapSide = (px: number, vw: number): Side | null => px <= SNAP ? 'left' : px >= vw - SNAP ? 'right' : null;
 
+export type Point = { x: number; y: number };
+
+/** 把任意尺寸的悬浮元素收进视口内（留 margin 边距）。 */
+export function clampPoint(p: Point, w: number, h: number, vw: number, vh: number, margin = 8): Point {
+  const maxX = Math.max(margin, vw - w - margin), maxY = Math.max(margin, vh - h - margin);
+  return { x: Math.round(Math.min(Math.max(margin, p.x), maxX)), y: Math.round(Math.min(Math.max(margin, p.y), maxY)) };
+}
+
+/** 让悬浮按钮可拖到视口任意位置并记住位置；未超过拖动阈值时按点击处理。 */
+export function draggableLauncher(el: HTMLElement, onClick: () => void, key?: string) {
+  let pos: Point | null = null;
+  if (key) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) ?? 'null');
+      if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) pos = { x: saved.x, y: saved.y };
+    } catch { /* 隐私模式或脏数据 */ }
+  }
+  const store = () => { if (key && pos) try { localStorage.setItem(key, JSON.stringify(pos)); } catch { /* 隐私模式 */ } };
+  const place = () => {
+    if (!pos || el.hidden) return;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    pos = clampPoint(pos, r.width, r.height, innerWidth, innerHeight);
+    Object.assign(el.style, { left: `${pos.x}px`, top: `${pos.y}px`, right: 'auto', bottom: 'auto' });
+  };
+
+  let suppressClick = false;
+  el.addEventListener('pointerdown', (down) => {
+    if (down.button !== 0) return;
+    const r = el.getBoundingClientRect();
+    let moved = false;
+    const move = (e: PointerEvent) => {
+      const dx = e.clientX - down.clientX, dy = e.clientY - down.clientY;
+      if (!moved) {
+        if (Math.hypot(dx, dy) < 5) return;
+        moved = true;
+        el.classList.add('mw-moving');
+        try { el.setPointerCapture(down.pointerId); } catch { /* 合成指针 */ }
+      }
+      pos = { x: r.left + dx, y: r.top + dy };
+      place();
+    };
+    const up = () => {
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', up);
+      removeEventListener('pointercancel', up);
+      if (!moved) return;
+      el.classList.remove('mw-moving');
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 0);
+      store();
+    };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+  });
+  el.onclick = () => { if (suppressClick) { suppressClick = false; return; } onClick(); };
+  addEventListener('resize', place);
+  place();
+  return { place };
+}
+
 export function floating(panel: HTMLElement, head: HTMLElement, onChange: (layout: Layout) => void, options: FloatOptions = {}) {
   const top = options.top ?? 0;
   const reserve = options.reserve ?? (() => 480);

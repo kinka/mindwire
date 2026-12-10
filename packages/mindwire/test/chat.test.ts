@@ -1,6 +1,6 @@
 // chat/ 里不碰 DOM 的部分：用量统计、悬浮布局的几何。
 import { describe, expect, test } from 'bun:test';
-import { clamp, defaults, maxDock, snapSide } from '../src/chat/float.ts';
+import { clamp, clampPoint, defaults, maxDock, snapSide } from '../src/chat/float.ts';
 import { meterStats, tokens } from '../src/chat/meter.ts';
 
 const usage = (input: number, cacheRead = 0, output = 100) => ({ input, cacheRead, cacheWrite: 0, output });
@@ -63,5 +63,11 @@ describe('悬浮布局', () => {
     expect(snapSide(10, 1200)).toBe('left');
     expect(snapSide(1190, 1200)).toBe('right');
     expect(snapSide(600, 1200)).toBeNull();
+  });
+
+  test('悬浮按钮位置限制在视口内', () => {
+    expect(clampPoint({ x: -30, y: -10 }, 100, 40, 1200, 800)).toEqual({ x: 8, y: 8 });
+    expect(clampPoint({ x: 1500, y: 900 }, 100, 40, 1200, 800)).toEqual({ x: 1092, y: 752 });
+    expect(clampPoint({ x: 320.4, y: 240.6 }, 100, 40, 1200, 800)).toEqual({ x: 320, y: 241 });
   });
 });

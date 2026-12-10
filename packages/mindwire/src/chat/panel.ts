@@ -17,7 +17,7 @@ import type { ConfirmSpec } from '../core/wire.ts';
 import { MARK_SVG } from '../core/brand.ts';
 import { t } from '../core/i18n.ts';
 import { h } from './dom.ts';
-import { floating, type FloatOptions } from './float.ts';
+import { draggableLauncher, floating, type FloatOptions } from './float.ts';
 import { ICONS, type IconName } from './icons.ts';
 import { renderMeter, tokens, type MeterNotes } from './meter.ts';
 import { rich } from './rich.ts';
@@ -197,15 +197,16 @@ export class ChatPanel<S extends Settings = Settings> {
       this.launcher = h('button', { type: 'button', class: 'mw-launcher' + (options.colorScheme === 'light' ? '' : ' mw-auto'), title: t('打开', 'Open') },
         ...(float.launcher ? [float.launcher] : [h('span', { class: 'mw-mark', innerHTML: MARK_SVG }), t('智能体', 'Agent')]));
       document.body.append(this.launcher);
+      const launcherDrag = draggableLauncher(this.launcher, () => this.open(true), float.key ? `${float.key}.launcher` : undefined);
       this.view = floating(this.root, head, ({ open, docked, x, w }) => {
         this.launcher!.hidden = open;
+        if (!open) launcherDrag.place();
         const side = x + w / 2 < innerWidth / 2 ? 'left' : 'right';
         dock!.innerHTML = ICONS[docked ? 'float' : side === 'left' ? 'dockLeft' : 'dockRight'];
         const tip = docked ? t('改为悬浮\n也可以直接拖动标题栏', 'Undock\nOr just drag the title bar') : t(`停靠到${side === 'left' ? '左' : '右'}侧\n也可以把面板拖到屏幕边缘`, `Dock to the ${side}\nOr drag the panel to the screen edge`);
         dock!.dataset.tip = tip; dock!.setAttribute('aria-label', tip.split('\n')[0]!);
         float.onOpen?.(open);
       }, float);
-      this.launcher.onclick = () => this.open(true);
       close!.onclick = () => this.open(false);
       dock!.onclick = () => this.view!.dock(this.view!.layout.docked ? false : this.view!.nearest());
     }

@@ -49,10 +49,11 @@ const CSS = String.raw`
 .mw-panel.mw-docked .mw-grip-w:hover,.mw-panel.mw-docked .mw-grip-e:hover{background:linear-gradient(90deg,transparent 4px,var(--mw-accent) 4px,var(--mw-accent) 6px,transparent 6px)}
 body.mw-snap-left::after,body.mw-snap-right::after{content:"";position:fixed;top:var(--mw-panel-top,0);bottom:0;width:var(--mw-panel-w,420px);background:#98b8261c;border:2px dashed #98b826;z-index:2147482999;pointer-events:none}
 body.mw-snap-left::after{left:0}body.mw-snap-right::after{right:0}
-.mw-launcher{position:fixed;right:20px;bottom:20px;z-index:2147483000;border:0;display:inline-flex;align-items:center;gap:8px;background:var(--mw-user-bg);color:var(--mw-launcher-fg);font:800 13px var(--mw-font,inherit);padding:12px 18px;border-radius:999px;box-shadow:0 10px 28px #1e281a40;cursor:pointer}
+.mw-launcher{position:fixed;right:20px;bottom:20px;z-index:2147483000;border:0;display:inline-flex;align-items:center;gap:8px;background:var(--mw-user-bg);color:var(--mw-launcher-fg);font:800 13px var(--mw-font,inherit);padding:12px 18px;border-radius:999px;box-shadow:0 10px 28px #1e281a40;cursor:pointer;touch-action:none;user-select:none}
 .mw-launcher:hover{filter:brightness(1.15)}
+.mw-launcher.mw-moving{cursor:grabbing}
 .mw-launcher .mw-mark svg{height:15px;transition:transform .7s cubic-bezier(.34,1.8,.5,1)}
-.mw-launcher:hover .mw-mark svg{transform:rotate(180deg)}
+.mw-launcher:hover:not(.mw-moving) .mw-mark svg{transform:rotate(180deg)}
 
 /* 标题栏 */
 .mw-head{position:relative;z-index:4;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 14px 10px;border-bottom:1px solid var(--mw-line)}
