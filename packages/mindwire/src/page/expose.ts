@@ -128,9 +128,15 @@ export function exposePage(options: ExposeOptions): ExposedPage {
     for (let i = 0; i < window.frames.length; i++) if (window.frames[i] === source) return true;
     return !!options.framePeers?.().includes(source as Window);
   };
-  const peers = new Map<Window, string>(); // 已握手的对端窗口 → origin
-  const inflight = new Map<string, { controller: AbortController; source: Window }>();
-  const confirms = new Map<string, { source: Window; origin: string; acked: () => void; settle: (approved: boolean) => void }>();
+  // 不依赖全局 Map：老业务页（如 JSP）常覆写 window.Map，改用数组和无原型对象。
+  const peers: Array<{ target: Window; origin: string }> = []; // 已握手的对端窗口 → origin
+  const setPeer = (target: Window, origin: string) => {
+    const existingPeer = peers.find((item) => item.target === target);
+    if (existingPeer) existingPeer.origin = origin;
+    else peers.push({ target, origin });
+  };
+  const inflight: Record<string, { controller: AbortController; source: Window }> = Object.create(null);
+  const confirms: Record<string, { source: Window; origin: string; acked: () => void; settle: (approved: boolean) => void }> = Object.create(null);
   const send = (target: Window, origin: string, message: Message) => { try { target.postMessage(message, origin); } catch { /* 对端已卸载 */ } };
 
   const context = (source: Window, origin: string, callId: string, signal: AbortSignal, deadline: number): ExecutorContext => ({
@@ -141,14 +147,14 @@ export function exposePage(options: ExposeOptions): ExposedPage {
     confirm: (spec) => new Promise<ConfirmOutcome>((resolve) => {
       const confirmId = randomId();
       let ackTimer = 0, doneTimer = 0;
-      const finish = (outcome: ConfirmOutcome) => { clearTimeout(ackTimer); clearTimeout(doneTimer); confirms.delete(confirmId); resolve(outcome); };
+      const finish = (outcome: ConfirmOutcome) => { clearTimeout(ackTimer); clearTimeout(doneTimer); delete confirms[confirmId]; resolve(outcome); };
       // 没 ack 就 fail-closed：宁可做不成，不能没人审就写
       ackTimer = window.setTimeout(() => finish('unavailable'), CONFIRM_ACK_TIMEOUT_MS);
-      confirms.set(confirmId, {
+      confirms[confirmId] = {
         source, origin,
         acked: () => { clearTimeout(ackTimer); doneTimer = window.setTimeout(() => finish('timeout'), CONFIRM_TIMEOUT_MS); },
         settle: (approved) => finish(approved ? 'confirmed' : 'rejected'),
-      });
+      };
       signal.addEventListener('abort', () => finish('rejected'), { once: true });
       send(source, origin, { mw: PROTOCOL, type: 'confirm', id: callId, confirmId, spec: JSON.parse(JSON.stringify(spec)) });
     }),
@@ -170,16 +176,16 @@ export function exposePage(options: ExposeOptions): ExposedPage {
     const source = event.source;
     switch (data.type) {
       case 'hello':
-        peers.set(source, event.origin);
+        setPeer(source, event.origin);
         send(source, event.origin, { mw: PROTOCOL, type: 'ready', page: current() });
         return;
       case 'cancel': {
-        const entry = inflight.get(data.id);
+        const entry = inflight[data.id];
         if (entry && entry.source === source) entry.controller.abort(new Error('调用已取消'));
         return;
       }
       case 'confirm_ack': case 'confirm_result': {
-        const entry = confirms.get(data.confirmId);
+        const entry = confirms[data.confirmId];
         if (!entry || entry.source !== source || entry.origin !== event.origin) return;
         if (data.type === 'confirm_ack') entry.acked(); else entry.settle(data.approved === true);
         return;
@@ -189,11 +195,11 @@ export function exposePage(options: ExposeOptions): ExposedPage {
           send(source, event.origin, { mw: PROTOCOL, type: 'reply', id: data.id, ok: false, error: '页面已刷新或跳转，请重新获取工具列表后再调用' });
           return;
         }
-        peers.set(source, event.origin);
+        setPeer(source, event.origin);
         const controller = new AbortController();
         const deadline = Date.now() + CALL_TIMEOUT_MS;
         const timer = window.setTimeout(() => controller.abort(new Error('调用超时')), CALL_TIMEOUT_MS);
-        inflight.set(data.id, { controller, source });
+        inflight[data.id] = { controller, source };
         const ctx = context(source, event.origin, data.id, controller.signal, deadline);
         log(`${data.op} ${data.op === 'invoke' ? String(data.input.tool) : ''} ← ${event.origin}`);
         try {
@@ -213,7 +219,7 @@ export function exposePage(options: ExposeOptions): ExposedPage {
           }
         } catch (error) {
           send(source, event.origin, { mw: PROTOCOL, type: 'reply', id: data.id, ok: false, error: error instanceof Error ? error.message : String(error) });
-        } finally { clearTimeout(timer); inflight.delete(data.id); }
+        } finally { clearTimeout(timer); delete inflight[data.id]; }
         return;
       }
     }
@@ -227,10 +233,10 @@ export function exposePage(options: ExposeOptions): ExposedPage {
       if (options.allowOrigins === '*') target.postMessage(message, '*');
       else for (const origin of options.allowOrigins) target.postMessage(message, origin);
     }
-    for (const [peer, origin] of peers) if (peer !== window.parent && peer !== window.opener) send(peer, origin, message);
+    for (const { target: peer, origin } of peers) if (peer !== window.parent && peer !== window.opener) send(peer, origin, message);
   };
   announce({ mw: PROTOCOL, type: 'ready', page: info });
-  const onHide = () => { for (const { controller } of inflight.values()) controller.abort(new Error('页面已卸载')); announce({ mw: PROTOCOL, type: 'bye', instance: info.instance }); };
+  const onHide = () => { for (const id of Object.keys(inflight)) inflight[id]!.controller.abort(new Error('页面已卸载')); announce({ mw: PROTOCOL, type: 'bye', instance: info.instance }); };
   window.addEventListener('pagehide', onHide);
   // 从 bfcache 回来：文档没变，重新通告即可
   const onShow = (event: PageTransitionEvent) => { if (event.persisted) announce({ mw: PROTOCOL, type: 'ready', page: current() }); };
@@ -239,7 +245,7 @@ export function exposePage(options: ExposeOptions): ExposedPage {
 
   const page: ExposedPage = {
     info,
-    peers: () => peers.size,
+    peers: () => peers.length,
     update(patch) {
       for (const [k, v] of Object.entries(patch)) {
         if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) delete (info as Record<string, unknown>)[k];

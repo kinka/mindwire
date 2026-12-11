@@ -78,9 +78,62 @@ export type MindWirePage = {
   destroy(): void;
 };
 
+type ParsedUrl = { href: string; origin: string; protocol: string };
+
+/** 宿主页可能覆盖全局 window.URL（如改成字符串），非构造器时用 <a> 兜底解析。 */
+function parseUrl(input: string, base?: string): ParsedUrl {
+  if (typeof URL === 'function') {
+    try {
+      const parsed = base ? new URL(input, base) : new URL(input);
+      return { href: parsed.href, origin: parsed.origin, protocol: parsed.protocol };
+    } catch (error) {
+      // 原生 URL 抛 SyntaxError/TypeError（非法地址）直接透出；非构造器异常再走 DOM 兜底
+      if (typeof document === 'undefined' || !/is not a constructor/i.test(String(error))) throw error;
+    }
+  }
+  if (typeof document !== 'undefined') {
+    const a = document.createElement('a');
+    a.href = input;
+    const protocol = a.protocol || '';
+    const origin = a.origin && a.origin !== 'null' ? a.origin : (protocol && a.host ? `${protocol}//${a.host}` : '');
+    return { href: a.href, origin, protocol };
+  }
+  throw new Error(`MindWire.init：无法解析地址 ${input}`);
+}
+
+function setQueryParams(href: string, params: Record<string, string>): string {
+  const entries = Object.entries(params).filter(([, v]) => Boolean(v));
+  if (!entries.length) return href;
+  if (typeof URL === 'function') {
+    try {
+      const url = new URL(href);
+      for (const [k, v] of entries) url.searchParams.set(k, v);
+      return url.href;
+    } catch { /* fall through to string manipulation */ }
+  }
+  const hashIndex = href.indexOf('#');
+  const beforeHash = hashIndex >= 0 ? href.slice(0, hashIndex) : href;
+  const hash = hashIndex >= 0 ? href.slice(hashIndex) : '';
+  const queryIndex = beforeHash.indexOf('?');
+  const base = queryIndex >= 0 ? beforeHash.slice(0, queryIndex) : beforeHash;
+  const rawQuery = queryIndex >= 0 ? beforeHash.slice(queryIndex + 1) : '';
+  const pairs = rawQuery ? rawQuery.split('&').filter(Boolean) : [];
+  for (const [k, v] of entries) {
+    const encodedKey = encodeURIComponent(k);
+    const encoded = `${encodedKey}=${encodeURIComponent(v)}`;
+    const idx = pairs.findIndex((p) => p === encodedKey || p.startsWith(`${encodedKey}=`));
+    if (idx >= 0) pairs[idx] = encoded;
+    else pairs.push(encoded);
+  }
+  return `${base}${pairs.length ? `?${pairs.join('&')}` : ''}${hash}`;
+}
+
 /** 加载本脚本时记下自己的地址：智能体默认就在同一个目录。 */
 const script = typeof document !== 'undefined' ? document.currentScript as HTMLScriptElement | null : null;
-const scriptBase = script?.src ? new URL('./', script.src).href : '';
+const scriptBase = (() => {
+  if (!script?.src) return '';
+  try { return parseUrl('./', script.src).href; } catch { return script.src.replace(/[^/]*$/, ''); }
+})();
 const scriptAgent = script?.dataset.agent || '';
 
 /** 一个页面只挂一份（含浮层）：登记在 window 上，页面里有两份 page-sdk.js / 两个包时也只挂一次。destroy() 后才能重新 init。 */
@@ -98,22 +151,22 @@ export function init(options: InitOptions): MindWirePage {
     return existing;
   }
   if (options.lang) setLang(options.lang);
-  const agentUrl = new URL(options.agentUrl || scriptBase || location.href, location.href);
+  const agentUrl = parseUrl(options.agentUrl || scriptBase || location.href, location.href);
   if (!/^https?:$/.test(agentUrl.protocol)) throw new Error(`MindWire.init：agentUrl 须是 http(s) 地址：${agentUrl.href}`);
   const agent = options.agent ?? scriptAgent;
   const allowOrigins = options.allowOrigins?.length ? options.allowOrigins : [agentUrl.origin];
 
   let pageId = options.pageId || '';
   const src = () => {
-    const url = new URL(agentUrl.href);
-    if (agent) url.searchParams.set('agent', agent);
+    const params: Record<string, string> = {};
+    if (agent) params.agent = agent;
     const language = options.lang ?? explicitLang();
-    if (language) url.searchParams.set('lang', language);
-    return url.href;
+    if (language) params.lang = language;
+    return setQueryParams(agentUrl.href, params);
   };
 
   let panel: Panel | null = null;
-  const listeners = new Set<(state: AgentState) => void>();
+  const listeners: Array<(state: AgentState) => void> = [];
   const wire: ExposedPage = exposePage({
     bizId: options.bizId, pageKind: options.pageKind, displayName: options.displayName, pageId,
     allowOrigins, domains: options.domains, log: options.log,
@@ -144,7 +197,7 @@ export function init(options: InitOptions): MindWirePage {
     const frame = panel?.frame();
     const data = event.data as { mw?: string; type?: string; state?: AgentState } | null;
     if (!frame || event.source !== frame.contentWindow || event.origin !== agentUrl.origin || data?.type !== 'state' || !data.state) return;
-    for (const l of listeners) l(data.state);
+    for (const l of [...listeners]) l(data.state);
   };
   window.addEventListener('message', onState);
 
@@ -190,7 +243,13 @@ export function init(options: InitOptions): MindWirePage {
     addSkills: (skills, addOptions) => wire.addSkills(skills, addOptions),
     skills: () => wire.skills(),
     removeSkills: (ids) => wire.removeSkills(ids),
-    onState(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+    onState(listener) {
+      if (!listeners.includes(listener)) listeners.push(listener);
+      return () => {
+        const index = listeners.indexOf(listener);
+        if (index >= 0) listeners.splice(index, 1);
+      };
+    },
     destroy() { window.removeEventListener('message', onState); wire.stop(); panel?.destroy(); panel = null; if (host()[MOUNTED] === mounted) delete host()[MOUNTED]; },
   };
   host()[MOUNTED] = mounted;

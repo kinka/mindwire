@@ -135,9 +135,10 @@ const define = (action: SkillAction): ActionDefinition => typeof action === 'fun
 /** 一个 action 的参数说明行：paramsSchema 的属性和 params 的自然语言说明合在一起。 */
 function paramLines(a: ActionDefinition): { signature: string; notes: string[] } {
   const props = (a.paramsSchema?.properties ?? {}) as Record<string, { type?: string; description?: string }>;
-  const required = new Set((a.paramsSchema?.required as string[] | undefined) ?? []);
-  const names = [...new Set([...Object.keys(props), ...Object.keys(a.params ?? {})])];
-  const signature = names.map((k) => props[k] ? `${k}${required.has(k) ? '' : '?'}: ${props[k]!.type ?? 'any'}` : k).join(', ');
+  const required = (a.paramsSchema?.required as string[] | undefined) ?? [];
+  const names: string[] = [];
+  for (const k of [...Object.keys(props), ...Object.keys(a.params ?? {})]) if (!names.includes(k)) names.push(k);
+  const signature = names.map((k) => props[k] ? `${k}${required.includes(k) ? '' : '?'}: ${props[k]!.type ?? 'any'}` : k).join(', ');
   const notes = names.flatMap((k) => {
     const text = [props[k]?.description, a.params?.[k]].filter(Boolean).join('；');
     return text ? [`    ${k}：${text}`] : [];
@@ -209,14 +210,15 @@ export function settle(tool: string, action: string, result: ActionResult): Invo
 }
 
 export function validateSkills(skills: SkillDefinition[], domains: DomainDefinition[] = []) {
-  const ids = new Set<string>();
-  const domainIds = new Set(domains.map((d) => d.id));
+  const ids: Record<string, true> = Object.create(null);
+  const domainIds: Record<string, true> = Object.create(null);
+  for (const d of domains) domainIds[d.id] = true;
   for (const skill of skills) {
     if (!NAME.test(skill.id)) throw new Error(`skill id 不合法：${skill.id}`);
-    if (ids.has(skill.id)) throw new Error(`skill id 重复：${skill.id}`);
-    ids.add(skill.id);
+    if (ids[skill.id]) throw new Error(`skill id 重复：${skill.id}`);
+    ids[skill.id] = true;
     if (!skill.description) throw new Error(`skill ${skill.id} 缺 description`);
-    for (const d of skill.domains ?? []) if (!domainIds.has(d)) throw new Error(`skill ${skill.id} 引用了未注册的领域 ${d}`);
+    for (const d of skill.domains ?? []) if (!domainIds[d]) throw new Error(`skill ${skill.id} 引用了未注册的领域 ${d}`);
     for (const [name, action] of Object.entries(skill.actions ?? {})) {
       if (!NAME.test(name)) throw new Error(`${skill.id}.${name}：action 名不合法`);
       if (typeof define(action).handler !== 'function') throw new Error(`${skill.id}.${name} 缺 handler`);
@@ -251,12 +253,12 @@ export function skillSet(initial: SkillDefinition[] = [], domains: DomainDefinit
   let skills = [...initial];
   const owners = new WeakMap<SkillDefinition, string>();
   if (options.owner) for (const s of initial) owners.set(s, options.owner);
-  const listeners = new Set<() => void>();
+  const listeners: Array<() => void> = [];
   let queued = false;
   const changed = () => {
     if (queued) return;
     queued = true;
-    queueMicrotask(() => { queued = false; for (const l of listeners) l(); });
+    queueMicrotask(() => { queued = false; for (const l of [...listeners]) l(); });
   };
   return {
     add(input, { owner } = {}) {
@@ -279,14 +281,20 @@ export function skillSet(initial: SkillDefinition[] = [], domains: DomainDefinit
       };
     },
     remove(ids) {
-      const drop = new Set(Array.isArray(ids) ? ids : [ids]);
+      const drop = Array.isArray(ids) ? ids : [ids];
       const before = skills.length;
-      skills = skills.filter((s) => !drop.has(s.id));
+      skills = skills.filter((s) => !drop.includes(s.id));
       if (skills.length !== before) changed();
     },
     list: () => [...skills],
     summary: () => skills.map((s) => summarize(s, owners.get(s))),
-    onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+    onChange(listener) {
+      if (!listeners.includes(listener)) listeners.push(listener);
+      return () => {
+        const index = listeners.indexOf(listener);
+        if (index >= 0) listeners.splice(index, 1);
+      };
+    },
     executor: executorOver(() => skills, domains, options.writeLimit),
   };
 }
@@ -320,7 +328,7 @@ async function skillStates(skills: SkillDefinition[]): Promise<Record<string, un
 }
 
 function executorOver(current: () => SkillDefinition[], domains: DomainDefinition[], writeLimit: WriteLimit = DEFAULT_WRITE_LIMIT): Executor {
-  const domainIds = new Set(domains.map((d) => d.id));
+  const domainIds = domains.map((d) => d.id);
   let writes: number[] = []; // 最近写操作的时间
   const overLimit = () => {
     if (!writeLimit) return false;
@@ -331,7 +339,7 @@ function executorOver(current: () => SkillDefinition[], domains: DomainDefinitio
   return {
     async listTools({ domain }) {
       const skills = current();
-      if (domain && !domainIds.has(domain)) throw new Error(`未知领域 ${domain}；可用：${[...domainIds].join(', ') || '（无）'}`);
+      if (domain && !domainIds.includes(domain)) throw new Error(`未知领域 ${domain}；可用：${domainIds.join(', ') || '（无）'}`);
       const visible = domain ? skills.filter((s) => s.domains?.includes(domain)) : skills;
       const tools = visible.map((s) => describeSkill(s, { live: true })).filter((t): t is ToolDefinition => !!t);
       const states = await skillStates(visible.filter((s) => tools.some((t) => t.name === s.id)));

@@ -165,3 +165,86 @@ test('state / owner / skills()：页面状态随 list_tools 上报；调试清�
   off();
   page.destroy();
 });
+
+test('宿主页覆写全局 Map / Set / URL 时，init / list_tools / invoke / confirm / addSkills 仍正常工作', async () => {
+  const { init } = await import('../src/page/sdk.ts');
+  const NativeURL = globalThis.URL;
+  // 模拟老 JSP 页面把 Map/Set 覆盖成非迭代假实现、把 URL 覆盖成字符串
+  set('Map', function LegacyMap() { throw new Error('LegacyMap should not be used'); });
+  set('Set', function LegacySet() { throw new Error('LegacySet should not be used'); });
+  set('URL', 'http://legacy.invalid/url');
+  (document as unknown as { createElement: (tag: string) => unknown }).createElement = (tag: string) => {
+    if (tag !== 'a') return {};
+    let current = '';
+    return {
+      get href() { return current; },
+      set href(v: string) { current = new NativeURL(v, 'https://biz.example/list').href; },
+      get protocol() { return new NativeURL(current).protocol; },
+      get origin() { return new NativeURL(current).origin; },
+      get host() { return new NativeURL(current).host; },
+    };
+  };
+
+  let savedCount = 0;
+  const page = init({
+    bizId: 'legacy',
+    agentUrl: `${AGENT}/panel/`,
+    panel: false,
+    domains: [{ id: 'form', label: '表单', oneLiner: '表单读写与保存' }],
+    skills: [{
+      id: 'cab',
+      name: 'CAB',
+      description: '老页面表单',
+      domains: ['form'],
+      actions: {
+        read: { description: '读取', paramsSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } }, handler: async (p) => ({ ok: true, data: { id: p.id } }) },
+        save: { description: '保存', sideEffect: 'write', handler: async () => { savedCount += 1; return { ok: true, data: { savedCount } }; } },
+      },
+    }],
+  });
+
+  const posted: Array<Record<string, unknown>> = [];
+  const agent = { postMessage: (m: Record<string, unknown>) => posted.push(m) };
+  (window as unknown as { opener: unknown }).opener = agent;
+  for (const fn of [...listeners]) fn({ data: { mw: 'mindwire/1', type: 'hello' }, source: agent, origin: AGENT });
+  const ready = posted.find((m) => m.type === 'ready');
+  expect(ready).toBeDefined();
+  const instance = (ready!.page as { instance: string }).instance;
+
+  // list_tools
+  posted.length = 0;
+  for (const fn of [...listeners]) await fn({ data: { mw: 'mindwire/1', type: 'call', id: 'c1', instance, op: 'list_tools', input: { domain: 'form' } }, source: agent, origin: AGENT });
+  const listed = posted.find((m) => m.type === 'reply' && m.id === 'c1') as { ok: boolean; result: { tools: { name: string }[] } };
+  expect(listed.ok).toBe(true);
+  expect(listed.result.tools.map((t) => t.name)).toEqual(['cab']);
+
+  // invoke read
+  posted.length = 0;
+  for (const fn of [...listeners]) await fn({ data: { mw: 'mindwire/1', type: 'call', id: 'c2', instance, op: 'invoke', input: { tool: 'cab', args: { action: 'read', params: { id: '42' } } } }, source: agent, origin: AGENT });
+  const readRes = posted.find((m) => m.type === 'reply' && m.id === 'c2') as { ok: boolean; result: { data: { id: string } } };
+  expect(readRes.ok).toBe(true);
+  expect(readRes.result.data).toEqual({ id: '42' });
+
+  // invoke write + confirm_ack + confirm_result
+  posted.length = 0;
+  const invokePromise = Promise.all([...listeners].map((fn) =>
+    fn({ data: { mw: 'mindwire/1', type: 'call', id: 'c3', instance, op: 'invoke', input: { tool: 'cab', args: { action: 'save' } } }, source: agent, origin: AGENT }),
+  ));
+  await Promise.resolve();
+  const confirmMsg = posted.find((m) => m.type === 'confirm') as { confirmId: string } | undefined;
+  expect(confirmMsg).toBeDefined();
+  for (const fn of [...listeners]) fn({ data: { mw: 'mindwire/1', type: 'confirm_ack', confirmId: confirmMsg!.confirmId }, source: agent, origin: AGENT });
+  for (const fn of [...listeners]) fn({ data: { mw: 'mindwire/1', type: 'confirm_result', confirmId: confirmMsg!.confirmId, approved: true }, source: agent, origin: AGENT });
+  await invokePromise;
+  const saveRes = posted.find((m) => m.type === 'reply' && m.id === 'c3') as { ok: boolean; result: { data: { savedCount: number } } };
+  expect(saveRes.ok).toBe(true);
+  expect(saveRes.result.data.savedCount).toBe(1);
+
+  // 动态增删技能 + ready 重新通告
+  posted.length = 0;
+  const offExtra = page.addSkills({ id: 'extra', name: '附加', description: 'e', actions: { ping: async () => ({ ok: true }) } });
+  await Promise.resolve();
+  expect(posted.some((m) => m.type === 'ready')).toBe(true);
+  offExtra();
+  page.destroy();
+});
