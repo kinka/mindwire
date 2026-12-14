@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>欢迎使用 MindWire Chrome 插件</title>
+  <link rel="stylesheet" href="welcome.css">
+</head>
+<body>
+  <main class="wrap">
+    <header class="hero">
+      <img src="../icons/icon-128.png" width="56" height="56" alt="MindWire">
+      <div>
+        <p class="eyebrow">MINDWIRE CHROME EXTENSION</p>
+        <h1>页面开口，智能体动手</h1>
+        <p class="sub">无需先改业务代码，在浏览器里直接为任意网页生成、试跑、共享 MindWire 页面技能；验证满意后一键导出接入代码上线。</p>
+      </div>
+    </header>
+
+    <section class="card status-card" id="us-card">
+      <div class="status-head">
+        <div>
+          <span class="pill" id="us-pill">检测中…</span>
+          <h2>第一步：开启「允许用户脚本」</h2>
+          <p id="us-desc">插件通过 Chrome 官方 User Scripts 机制在隔离环境安全运行页面技能。开启后本页会自动识别。</p>
+        </div>
+        <button type="button" id="btn-ext-details" class="btn btn-primary">打开扩展详情页</button>
+      </div>
+      <ol class="mini-steps" id="us-steps">
+        <li>点击右侧「打开扩展详情页」（或在地址栏打开 <code>chrome://extensions</code> → MindWire → 详情）。</li>
+        <li>打开 <strong>允许用户脚本</strong> 开关（Chrome 138 以下请保持右上角「开发者模式」开启）。</li>
+        <li>顺手点击浏览器右上角拼图图标，将 <strong>MindWire</strong> 固定到工具栏方便一键唤出。</li>
+      </ol>
+    </section>
+
+    <section class="grid">
+      <article class="card">
+        <span class="num">02</span>
+        <h3>配置模型接口</h3>
+        <p>点击工具栏 MindWire 图标打开侧边栏，在「对话」右上角齿轮里填入你的模型接口地址与 API Key（仅保存在本浏览器，直接发往你的模型网关）。</p>
+      </article>
+
+      <article class="card">
+        <span class="num">03</span>
+        <h3>AI 生成或从共享市场拉取技能</h3>
+        <p>打开目标业务页点击「启用当前站点」，即可用内置<strong>技能构建智能体</strong>自动探查 DOM 并沙箱试跑生成技能，或从 GitHub / 内部 GitLab 共享库审查源码后一键安装。</p>
+      </article>
+
+      <article class="card">
+        <span class="num">04</span>
+        <h3>验证满意，一键导出上线</h3>
+        <p>插件里运行的技能与正式 <code>@kinka/mindwire/page</code> SDK 100% 同构。验证通过后点击「导出业务接入代码」即可直接粘进项目上线。</p>
+      </article>
+    </section>
+
+    <section class="card cta">
+      <div>
+        <strong>现在就试试？</strong>
+        <p class="muted">打开 Hacker News 最新页，在「共享市场」拉取内置示例技能 <code>Hacker News Reader</code>，30 秒体验完整闭环。</p>
+      </div>
+      <div class="cta-actions">
+        <button type="button" id="btn-try-hn" class="btn btn-primary">打开 Hacker News 试跑 ↗</button>
+        <button type="button" id="btn-open-docs" class="btn">查看插件文档 ↗</button>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="welcome.js"></script>
+</body>
+</html>

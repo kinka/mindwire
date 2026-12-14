@@ -196,10 +196,13 @@ async function getActiveStatus(tabId?: number): Promise<ExtStatus> {
 }
 
 // 扩展安装、更新、浏览器重启时恢复注册，并关闭全局默认 Side Panel（仅按标签页启用）
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener((details) => {
   void chrome.sidePanel.setOptions({ enabled: false }).catch(() => {});
   void syncBridgeRegistration();
   void syncUserScripts();
+  if (details.reason === 'install') {
+    void chrome.tabs.create({ url: chrome.runtime.getURL('welcome/index.html') }).catch(() => {});
+  }
 });
 
 chrome.runtime.onStartup.addListener(() => {

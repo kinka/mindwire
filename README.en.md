@@ -9,7 +9,7 @@
 
 A web page declares what it can do (read data, fill a form, switch views…), and an agent calls it directly with the user's session instead of guessing from pixels. Writes wait for the user's approval.
 
-[Live demo](https://kinka.github.io/mindwire/) · [中文](README.md) · [npm](https://www.npmjs.com/package/@kinka/mindwire) · MIT
+[Live demo](https://kinka.github.io/mindwire/) · [Chrome Extension](packages/extension/README.md) · [中文](README.md) · [npm](https://www.npmjs.com/package/@kinka/mindwire) · MIT
 
 ![MindWire demo: ask, approve, done](design/demo.gif)
 
@@ -38,6 +38,15 @@ MindWire gives the agent no new capability and no new privilege, so there is lit
 
 The price is a few lines of integration per page, and the agent can only do what the page allows. That is the point.
 
+
+## Try before shipping code: Chrome Extension
+
+Want to test page skills on an existing internal or public web app before touching its codebase? Use the **[MindWire Chrome Extension](packages/extension/README.md)** (Manifest V3, tab-scoped Side Panel + optional draggable floating button):
+
+- **Zero-code prototyping:** Grant access per site on demand and run standard MindWire skills via Chrome's `userScripts` API, with the same write-approval cards.
+- **Built-in Skill Builder Agent:** Inspects live DOM elements, drafts or refines skills, runs read-only actions in a sandbox to self-verify, and hands you clean code to save.
+- **Shared skill registries with two-layer audit:** Pull skills on demand from GitHub or self-hosted GitLab registries (see [official examples in `skills/`](skills/README.md)), backed by an instant static security scan plus one-click AI code review before installing.
+- **One-click export to production:** Skills running in the extension use the exact same spec as `@kinka/mindwire/page` — export a ready-to-paste `MindWire.init({ ... })` snippet whenever you are ready to ship.
 
 ## Quick start
 

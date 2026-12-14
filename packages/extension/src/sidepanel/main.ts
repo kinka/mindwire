@@ -91,6 +91,7 @@ async function refreshTabBridge(forceRebind = false) {
 
   banner.hidden = currentStatus.userScriptsAvailable;
   $('badge-skills').textContent = String(currentStatus.activeSkills.length);
+  renderOnboarding();
 
   if (!currentStatus.url || !currentStatus.origin) {
     hostEl.textContent = '非网页标签';
@@ -207,30 +208,116 @@ chat = new ChatPanel({
   placeholder: profile.placeholder,
   settings: {
     get: () => llmSettings,
-    set: (s) => { llmSettings = s; savedSettings.store(s); },
+    set: (s) => { llmSettings = s; savedSettings.store(s); renderOnboarding(); },
     guideHint: 'API Key 仅保存在本浏览器，直接发往你配置的模型接口。配置好后既可用于对话，也可一键 AI 生成当前页面技能。',
   },
   historyNote: '会话仅存在本浏览器本地',
   clearHistory: () => store.clear(),
 });
 
+// ---------- 4 步上手状态引导卡（全部就绪后自动隐藏） ----------
+
+let onboardingDismissed = false;
+
+function switchExtTab(target: string) {
+  for (const b of document.querySelectorAll<HTMLButtonElement>('.ext-tab')) {
+    const active = b.dataset.tab === target;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', String(active));
+  }
+  for (const p of document.querySelectorAll<HTMLElement>('.ext-pane')) {
+    p.classList.toggle('active', p.id === `pane-${target}`);
+  }
+  if (target === 'skills') void renderSkillsList();
+  if (target === 'market') void renderSources();
+  if (target === 'settings') void renderSettings();
+}
+
+function renderOnboarding() {
+  const box = $('onboarding-card');
+  if (onboardingDismissed) { box.hidden = true; return; }
+
+  const hasUserScripts = currentStatus.userScriptsAvailable;
+  const hasModel = models.problems(llmSettings).length === 0;
+  const isWebPage = !!currentStatus.origin;
+  const hasSite = !isWebPage || currentStatus.siteGranted;
+  const hasSkill = !isWebPage || currentStatus.activeSkills.length > 0;
+
+  if (hasUserScripts && hasModel && hasSite && hasSkill) {
+    box.hidden = true;
+    return;
+  }
+
+  box.hidden = false;
+  box.replaceChildren();
+
+  const head = document.createElement('div');
+  head.className = 'ext-onboard-head';
+  const doneCount = [hasUserScripts, hasModel, hasSite, hasSkill].filter(Boolean).length;
+  const title = document.createElement('strong');
+  title.textContent = `快速上手（${doneCount}/4）`;
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button'; closeBtn.className = 'ext-btn'; closeBtn.textContent = '收起';
+  closeBtn.style.padding = '2px 7px'; closeBtn.style.fontSize = '11px';
+  closeBtn.addEventListener('click', () => { onboardingDismissed = true; box.hidden = true; });
+  head.append(title, closeBtn);
+  box.append(head);
+
+  const addStep = (done: boolean, label: string, actions: Array<{ text: string; primary?: boolean; onClick: () => void }>) => {
+    const row = document.createElement('div');
+    row.className = `ext-onboard-step${done ? ' done' : ''}`;
+    const span = document.createElement('span');
+    span.textContent = `${done ? '✅' : '○'} ${label}`;
+    row.append(span);
+    if (!done && actions.length) {
+      const grp = document.createElement('div');
+      grp.className = 'ext-row';
+      for (const a of actions) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `ext-btn${a.primary ? ' ext-btn-primary' : ''}`;
+        b.textContent = a.text;
+        b.addEventListener('click', a.onClick);
+        grp.append(b);
+      }
+      row.append(grp);
+    }
+    box.append(row);
+  };
+
+  addStep(hasUserScripts, '开启「允许用户脚本」', [{ text: '去开启', primary: true, onClick: openExtDetails }]);
+  addStep(hasModel, '配置模型接口与 API Key', [{
+    text: '去配置',
+    primary: hasUserScripts,
+    onClick: () => {
+      const gear = document.querySelector<HTMLButtonElement>('#chat-root .mw-head-actions button:last-of-type');
+      gear?.click();
+    },
+  }]);
+  if (isWebPage) {
+    addStep(hasSite, `授权当前站点（${new URL(currentStatus.origin!).host}）`, [{
+      text: '立即启用',
+      primary: hasUserScripts && hasModel,
+      onClick: () => $('btn-grant').click(),
+    }]);
+    addStep(hasSkill, '为当前页准备页面技能', [
+      {
+        text: 'AI 生成',
+        primary: hasUserScripts && hasModel && hasSite,
+        onClick: () => { switchExtTab('skills'); $('ai-gen-box').hidden = false; },
+      },
+      {
+        text: '共享市场',
+        onClick: () => switchExtTab('market'),
+      },
+    ]);
+  }
+}
+
 // ---------- 顶部栏与 Tab 切换 ----------
 
 for (const tabBtn of document.querySelectorAll<HTMLButtonElement>('.ext-tab')) {
-  tabBtn.addEventListener('click', () => {
-    const target = tabBtn.dataset.tab!;
-    for (const b of document.querySelectorAll<HTMLButtonElement>('.ext-tab')) {
-      const active = b === tabBtn;
-      b.classList.toggle('active', active);
-      b.setAttribute('aria-selected', String(active));
-    }
-    for (const p of document.querySelectorAll<HTMLElement>('.ext-pane')) {
-      p.classList.toggle('active', p.id === `pane-${target}`);
-    }
-    if (target === 'skills') void renderSkillsList();
-    if (target === 'market') void renderSources();
-    if (target === 'settings') void renderSettings();
-  });
+  tabBtn.addEventListener('click', () => switchExtTab(tabBtn.dataset.tab!));
 }
 
 // 站点按需授权（必须在用户点击手势里直接调用 chrome.permissions.request）
@@ -939,6 +1026,10 @@ $('btn-diag-sync').addEventListener('click', async () => {
   await chrome.runtime.sendMessage({ type: 'mw-ext:sync', tabId: currentStatus.tabId, url: currentStatus.url });
   await refreshTabBridge();
   await renderSettings();
+});
+
+$('btn-open-welcome').addEventListener('click', () => {
+  void chrome.tabs.create({ url: chrome.runtime.getURL('welcome/index.html') });
 });
 
 // 启动初始化

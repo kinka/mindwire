@@ -10,6 +10,7 @@ rmSync(DIST, { recursive: true, force: true });
 mkdirSync(join(DIST, 'background'), { recursive: true });
 mkdirSync(join(DIST, 'content'), { recursive: true });
 mkdirSync(join(DIST, 'sidepanel'), { recursive: true });
+mkdirSync(join(DIST, 'welcome'), { recursive: true });
 
 async function bundle(entry: string, outdir: string, format: 'esm' | 'iife') {
   const res = await Bun.build({
@@ -32,11 +33,14 @@ await bundle('src/background/service-worker.ts', 'background', 'esm');
 await bundle('src/content/bridge.ts', 'content', 'iife');
 await bundle('src/content/runner-prelude.ts', 'content', 'iife');
 await bundle('src/sidepanel/main.ts', 'sidepanel', 'esm');
+await bundle('src/welcome/welcome.ts', 'welcome', 'esm');
 
 // 2. 复制静态文件
 copyFileSync(join(ROOT, 'manifest.json'), join(DIST, 'manifest.json'));
 copyFileSync(join(ROOT, 'src/sidepanel/index.html'), join(DIST, 'sidepanel/index.html'));
 copyFileSync(join(ROOT, 'src/sidepanel/style.css'), join(DIST, 'sidepanel/style.css'));
+copyFileSync(join(ROOT, 'src/welcome/index.html'), join(DIST, 'welcome/index.html'));
+copyFileSync(join(ROOT, 'src/welcome/welcome.css'), join(DIST, 'welcome/welcome.css'));
 
 // 3. 复制正版 MindWire PNG 图标（16 / 32 / 48 / 128，源自 packages/mindwire/assets/icon-180.png）
 mkdirSync(join(DIST, 'icons'), { recursive: true });

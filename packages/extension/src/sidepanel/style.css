@@ -56,8 +56,19 @@ html, body, #app { height: 100%; margin: 0; padding: 0; background: var(--bg); c
 .ext-main { flex: 1; min-height: 0; position: relative; }
 .ext-pane { display: none; height: 100%; overflow: auto; padding: 12px; flex-direction: column; gap: 10px; }
 .ext-pane.active { display: flex; }
-#pane-chat { padding: 0; overflow: hidden; }
-#chat-root { height: 100%; min-height: 0; }
+#pane-chat { padding: 0; overflow: hidden; display: none; flex-direction: column; }
+#pane-chat.active { display: flex; }
+#chat-root { flex: 1; min-height: 0; }
+/* 收紧 ChatPanel 头部（Chrome Side Panel 顶部已有 MindWire 标题，避免重复占高） */
+#chat-root .mw-head { padding: 6px 10px; }
+#chat-root .mw-head-title { display: none; }
+#chat-root .mw-head-actions { max-width: none; width: 100%; justify-content: flex-end; }
+
+.ext-onboard { flex: none; margin: 10px 10px 0; border: 1px solid var(--line); background: var(--soft); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; }
+.ext-onboard-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.ext-onboard-step { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; font-size: 12px; border-top: 1px dashed var(--line); }
+.ext-onboard-step.done { color: var(--muted); }
+.ext-onboard-step .ext-btn { padding: 3px 8px; font-size: 11px; }
 
 .ext-toolbar { display: flex; gap: 8px; flex-wrap: wrap; }
 .ext-card { border: 1px solid var(--line); background: var(--soft); border-radius: 8px; padding: 10px 12px; display: grid; gap: 8px; }

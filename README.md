@@ -9,7 +9,7 @@
 
 网页声明自己能做什么（查数据、填表单、切页面……），智能体在用户的登录态里直接调用，不用看着屏幕去猜；写操作由用户确认。
 
-[在线 Demo](https://kinka.github.io/mindwire/) · [English](README.en.md) · [npm](https://www.npmjs.com/package/@kinka/mindwire) · MIT
+[在线 Demo](https://kinka.github.io/mindwire/) · [Chrome 插件](packages/extension/README.md) · [English](README.en.md) · [npm](https://www.npmjs.com/package/@kinka/mindwire) · MIT
 
 ![MindWire 演示：提问、审批、完成](design/demo.gif)
 
@@ -53,12 +53,25 @@ MindWire 不给智能体新增任何能力和权限，所以也几乎没有新�
 
 代价是业务页要写几行接入代码，智能体也只能做页面允许的事，而这正是想要的边界。信任边界的详细分析见[安全文档](packages/mindwire/site/security/)。
 
+## 不想先改业务代码？用 Chrome 插件先体验
+
+想在业务代码上线前先验证页面技能效果，可以直接用配套的 **[MindWire Chrome 插件](packages/extension/README.md)**（Manifest V3，原生 Side Panel + 可选可拖动悬浮球）：
+
+- **零代码试跑**：按站点按需授权，通过 Chrome 官方 `userScripts` 在隔离环境运行标准 MindWire 技能；写操作照样弹出审批卡。
+- **AI 技能构建智能体**：内置多轮构建智能体，能自己探查当前页 DOM、编写技能、沙箱试跑只读动作并自动修正，生成后可继续用自然语言迭代修改。
+- **共享技能市场 + 双层安全审查**：支持订阅公开 GitHub 或内部 GitLab 技能仓库（[示例库 `skills/`](skills/README.md)）；安装前自动做静态安全扫描，并支持一键 AI 深度安全审查。
+- **一键导出上线**：插件里运行的技能与 `@kinka/mindwire/page` 100% 同构，体验满意后一键导出 `MindWire.init({ ... })` 代码即可直接放进业务项目上线。
+
+详见 [插件安装与使用指引](packages/extension/README.md)（支持一键下载脚本手动加载，也已备妥 [Chrome Web Store 上架清单](packages/extension/CHROMEWEBSTORE.md)）。
+
 ## 仓库结构
 
 ```text
 packages/mindwire/        @kinka/mindwire：技能规范（core）、页面 SDK、浏览器智能体运行时、对话面板与控制台
+packages/extension/       MindWire Chrome 插件（MV3）：Side Panel 智能体、技能构建智能体、共享市场与安全审查
 packages/pagewire/        @kinka/pagewire：浏览器 connector，把页面技能接到 MCP 中继
 packages/pagewire-relay/  @kinka/pagewire-relay：MCP 中继服务（独立运行：pagewire-relay --port 8010）
+skills/                   官方共享页面技能示例库（registry.json + Hacker News 示例，供 Chrome 插件直接拉取）
 packages/mindwire/site/   站点：首页入口、接入指南、工单 Demo、安全说明（随 npm 包发布，buildSite 构建）
 examples/tickets/         本地两 origin 的 dev 服务（工单台源文件在 site/demo/；react/、vue/ 是同一页面的框架写法，不随 npm 包发布）
 ```
