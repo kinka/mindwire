@@ -28,5 +28,8 @@
     "packages/*/bin",
     "packages/*/site",
     "examples"
+  ],
+  "exclude": [
+    "packages/extension"
   ]
 }
