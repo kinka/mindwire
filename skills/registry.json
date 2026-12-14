@@ -1,0 +1,23 @@
+{
+  "name": "MindWire Official Skills",
+  "description": "Official community page skills for the MindWire Chrome Extension.",
+  "skills": [
+    {
+      "id": "hn-newest",
+      "name": "Hacker News Reader",
+      "description": "Read stories from Hacker News (newest, front page, Show HN, Ask HN), filter by keyword or domain, open discussions, and load the next page.",
+      "matches": [
+        "https://news.ycombinator.com/*"
+      ],
+      "version": "1.0.0",
+      "entry": "hn-newest/skill.js",
+      "world": "USER_SCRIPT",
+      "author": "kinka",
+      "tags": [
+        "hacker-news",
+        "news",
+        "reading"
+      ]
+    }
+  ]
+}

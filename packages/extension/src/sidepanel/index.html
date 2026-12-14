@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MindWire</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <header class="ext-bar">
+      <div class="ext-site">
+        <span class="ext-dot" id="site-dot" title="页面连接状态"></span>
+        <span class="ext-host" id="site-host">未连接页面</span>
+      </div>
+      <div class="ext-bar-actions">
+        <button type="button" id="btn-grant" class="ext-btn ext-btn-primary" hidden>启用当前站点</button>
+        <button type="button" id="btn-refresh" class="ext-btn" title="刷新当前页面状态">刷新</button>
+      </div>
+    </header>
+
+    <div id="us-banner" class="ext-banner" hidden>
+      <div>
+        <strong>需要开启「允许用户脚本」</strong>
+        <p>插件通过 Chrome 官方 User Scripts 机制安全运行页面技能。请在扩展详情页打开「允许用户脚本」（Chrome 138 以下请开启开发者模式）。</p>
+      </div>
+      <button type="button" id="btn-open-ext-settings" class="ext-btn ext-btn-primary">打开扩展设置</button>
+    </div>
+
+    <div id="nav-banner" class="ext-banner" hidden>
+      <div>
+        <strong id="nav-banner-title">页面已切换</strong>
+        <p id="nav-banner-desc">当前对话仍绑定在原站点，未自动切换技能以避免上下文串台。</p>
+      </div>
+      <div class="ext-row">
+        <button type="button" id="btn-nav-switch" class="ext-btn ext-btn-primary">新会话切到当前页</button>
+        <button type="button" id="btn-nav-back" class="ext-btn">回到原页面</button>
+      </div>
+    </div>
+
+    <nav class="ext-tabs" role="tablist">
+      <button type="button" class="ext-tab active" data-tab="chat" role="tab" aria-selected="true">对话</button>
+      <button type="button" class="ext-tab" data-tab="skills" role="tab" aria-selected="false">页面技能 <span id="badge-skills" class="ext-badge">0</span></button>
+      <button type="button" class="ext-tab" data-tab="market" role="tab" aria-selected="false">共享市场</button>
+      <button type="button" class="ext-tab" data-tab="settings" role="tab" aria-selected="false">设置</button>
+    </nav>
+
+    <main class="ext-main">
+      <section id="pane-chat" class="ext-pane active">
+        <div id="chat-root"></div>
+      </section>
+
+      <section id="pane-skills" class="ext-pane">
+        <div class="ext-toolbar">
+          <button type="button" id="btn-ai-gen" class="ext-btn ext-btn-primary">AI 生成当前页技能</button>
+          <button type="button" id="btn-new-skill" class="ext-btn">新建技能</button>
+        </div>
+
+        <div id="ai-gen-box" class="ext-card" hidden>
+          <label class="ext-field">
+            <span>补充说明（可选，例如：支持筛选待处理订单并导出）</span>
+            <input type="text" id="ai-gen-hint" placeholder="留空则自动分析当前页面结构生成">
+          </label>
+          <div class="ext-row">
+            <button type="button" id="btn-ai-run" class="ext-btn ext-btn-primary">启动智能体生成</button>
+            <button type="button" id="btn-ai-stop" class="ext-btn ext-btn-danger" hidden>停止</button>
+            <button type="button" id="btn-ai-cancel" class="ext-btn">取消</button>
+            <span id="ai-gen-status" class="ext-muted"></span>
+          </div>
+          <div id="ai-gen-log" class="ext-log" hidden></div>
+        </div>
+
+        <div id="skill-editor" class="ext-card" hidden>
+          <div class="ext-row ext-between">
+            <strong id="editor-title">编辑技能</strong>
+            <button type="button" id="btn-editor-close" class="ext-btn">收起</button>
+          </div>
+          <div class="ext-grid-2">
+            <label class="ext-field">
+              <span>技能 ID</span>
+              <input type="text" id="ed-id" placeholder="如 orders-helper">
+            </label>
+            <label class="ext-field">
+              <span>名称</span>
+              <input type="text" id="ed-name" placeholder="如 订单列表助手">
+            </label>
+          </div>
+          <label class="ext-field">
+            <span>简介</span>
+            <input type="text" id="ed-desc" placeholder="一句话说明这个技能提供什么能力">
+          </label>
+          <div class="ext-grid-2">
+            <label class="ext-field">
+              <span>匹配 URL（每行一条 Match Pattern）</span>
+              <textarea id="ed-matches" rows="2" placeholder="https://example.com/*"></textarea>
+            </label>
+            <label class="ext-field">
+              <span>执行环境</span>
+              <select id="ed-world">
+                <option value="USER_SCRIPT">USER_SCRIPT（隔离安全，推荐）</option>
+                <option value="MAIN">MAIN（可访问页面 JS 变量）</option>
+              </select>
+            </label>
+          </div>
+          <div class="ext-field">
+            <span>用技能构建智能体继续修改（会自己查 DOM、沙箱试跑并修正）</span>
+            <div class="ext-row">
+              <input type="text" id="ed-ai-input" placeholder="如：改用 .ant-table-row 读取表格 / 增加按状态筛选动作" style="flex:1">
+              <button type="button" id="btn-ed-ai-run" class="ext-btn ext-btn-primary">AI 修改</button>
+              <button type="button" id="btn-ed-ai-stop" class="ext-btn ext-btn-danger" hidden>停止</button>
+              <button type="button" id="btn-ed-ai-undo" class="ext-btn" hidden>撤销</button>
+            </div>
+            <div id="ed-ai-log" class="ext-log" hidden></div>
+          </div>
+          <label class="ext-field">
+            <span>技能源码（标准 MindWire Skill，验证通过可直接导出上线）</span>
+            <textarea id="ed-code" rows="12" spellcheck="false" class="ext-code"></textarea>
+          </label>
+          <div class="ext-row">
+            <button type="button" id="btn-ed-save" class="ext-btn ext-btn-primary">保存并注入</button>
+            <button type="button" id="btn-ed-export" class="ext-btn">导出业务接入代码</button>
+            <span id="ed-msg" class="ext-muted"></span>
+          </div>
+        </div>
+
+        <div id="export-box" class="ext-card" hidden>
+          <div class="ext-row ext-between">
+            <strong>正式业务接入代码</strong>
+            <div class="ext-row">
+              <button type="button" id="btn-export-copy" class="ext-btn ext-btn-primary">复制</button>
+              <button type="button" id="btn-export-close" class="ext-btn">关闭</button>
+            </div>
+          </div>
+          <p class="ext-muted">在插件里体验无误后，将以下代码放入业务页面即可正式上线 MindWire 技能：</p>
+          <textarea id="export-code" rows="10" readonly class="ext-code"></textarea>
+        </div>
+
+        <div id="skills-list" class="ext-list"></div>
+      </section>
+
+      <section id="pane-market" class="ext-pane">
+        <div class="ext-card">
+          <strong>共享技能仓库（GitHub / 内部 GitLab / Raw URL）</strong>
+          <p class="ext-muted">用户主动拉取并审查源码后才会安装。支持 <code>owner/repo@branch</code>、内部 GitLab 仓库地址（如 <code>https://gitlab.company.com/team/skills/-/tree/master</code>）或 <code>registry.json</code> 地址。</p>
+          <div class="ext-row">
+            <input type="text" id="source-input" placeholder="GitHub 简写或内部 GitLab 仓库 URL" style="flex:1">
+            <button type="button" id="btn-add-source" class="ext-btn">添加仓库</button>
+            <button type="button" id="btn-fetch-market" class="ext-btn ext-btn-primary">拉取列表</button>
+          </div>
+          <input type="password" id="source-token" placeholder="可选：私有库 Access Token（留空默认复用浏览器登录态）" autocomplete="off">
+          <div id="sources-list" class="ext-chips"></div>
+        </div>
+
+        <div id="market-review" class="ext-card" hidden>
+          <div class="ext-row ext-between">
+            <strong id="review-title">安装前源码审查</strong>
+            <button type="button" id="btn-review-close" class="ext-btn">取消</button>
+          </div>
+          <p id="review-meta" class="ext-muted"></p>
+          <textarea id="review-code" rows="10" readonly class="ext-code"></textarea>
+          <div class="ext-row">
+            <button type="button" id="btn-review-install" class="ext-btn ext-btn-primary">确认安装并启用</button>
+          </div>
+        </div>
+
+        <div id="market-status" class="ext-muted"></div>
+        <div id="market-list" class="ext-list"></div>
+      </section>
+
+      <section id="pane-settings" class="ext-pane">
+        <div class="ext-card">
+          <strong>页面交互</strong>
+          <label class="ext-check">
+            <input type="checkbox" id="opt-show-fab">
+            <span>在已授权页面显示可拖动悬浮球（点击快捷打开侧边栏）</span>
+          </label>
+        </div>
+
+        <div class="ext-card">
+          <strong>运行环境诊断</strong>
+          <div id="diag-list" class="ext-diag"></div>
+          <div class="ext-row">
+            <button type="button" id="btn-diag-ext" class="ext-btn">打开扩展详情页</button>
+            <button type="button" id="btn-diag-sync" class="ext-btn">重新同步脚本</button>
+          </div>
+        </div>
+
+        <div class="ext-card">
+          <strong>已授权站点</strong>
+          <p class="ext-muted">插件仅对你主动授权的站点注入桥接脚本与技能。</p>
+          <div id="granted-list" class="ext-list"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
