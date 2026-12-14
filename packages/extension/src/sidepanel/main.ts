@@ -6,6 +6,7 @@
 import { PAGE_RULES, PageHub, defineAgent, type Driver, type PageConn } from '@kinka/mindwire/agent';
 import { ChatPanel } from '@kinka/mindwire/chat';
 import { AgentRuntime, models, store } from '@kinka/mindwire/runtime';
+import { AUDIT_SYSTEM_PROMPT, buildAuditPrompt, staticAuditSkill, type StaticAuditReport } from '../shared/audit.ts';
 import { exportBusinessSnippet, sanitizeSkillId, starterSkillCode } from '../shared/codegen.ts';
 import { sniffSkillMeta } from '../shared/generator.ts';
 import { defaultMatchForUrl, matchesAny, normalizeMatches } from '../shared/match.ts';
@@ -624,7 +625,7 @@ $('btn-ai-run').addEventListener('click', async () => {
 
 // ---------- 共享技能市场（GitHub / Raw URL） ----------
 
-let pendingInstall: { sourceId: string; repo: string; item: RegistrySkillItem; code: string } | null = null;
+let pendingInstall: { sourceId: string; repo: string; item: RegistrySkillItem; code: string; report: StaticAuditReport } | null = null;
 
 async function renderSources() {
   const el = $('sources-list');
@@ -746,10 +747,34 @@ $('btn-fetch-market').addEventListener('click', async () => {
           btn.disabled = true;
           try {
             const code = await fetchSkillCode(url, item.entry, { token: src.token });
-            pendingInstall = { sourceId: src.id, repo: src.spec, item, code };
+            const world = item.world === 'MAIN' ? 'MAIN' : 'USER_SCRIPT';
+            const report = staticAuditSkill(code, item.matches, world);
+            pendingInstall = { sourceId: src.id, repo: src.spec, item, code, report };
             $('review-title').textContent = `安装前源码审查：${item.name} (v${item.version})`;
-            $('review-meta').textContent = `来源：${src.spec} · 匹配：${item.matches.join(', ')}`;
+            $('review-meta').textContent = `来源：${src.spec} · 匹配：${item.matches.join(', ')} · 世界：${world}`;
             ($('review-code') as HTMLTextAreaElement).value = code;
+
+            const auditEl = $('review-audit');
+            auditEl.className = `ext-audit ${report.level}`;
+            const badge = report.level === 'high' ? '🔴 高风险' : report.level === 'medium' ? '🟡 中风险' : '🟢 低风险';
+            auditEl.replaceChildren();
+            const headLine = document.createElement('strong');
+            headLine.textContent = `${badge} · ${report.summary}`;
+            auditEl.append(headLine);
+            if (report.findings.length) {
+              const ul = document.createElement('ul');
+              for (const f of report.findings) {
+                const li = document.createElement('li');
+                li.textContent = `[${f.level === 'high' ? '高' : '中'}] ${f.detail}`;
+                ul.append(li);
+              }
+              auditEl.append(ul);
+            }
+
+            $('review-ai-box').hidden = true;
+            $('review-ai-box').textContent = '';
+            $('review-ai-status').textContent = '';
+            $('btn-review-install').textContent = report.level === 'high' ? '我已了解风险，仍要安装' : '确认安装并启用';
             $('market-review').hidden = false;
           } catch (err) {
             statusEl.textContent = `拉取源码失败：${(err as Error).message}`;
@@ -783,6 +808,58 @@ $('btn-fetch-market').addEventListener('click', async () => {
 $('btn-review-close').addEventListener('click', () => {
   pendingInstall = null;
   $('market-review').hidden = true;
+});
+
+$('btn-review-ai').addEventListener('click', async () => {
+  if (!pendingInstall) return;
+  const aiBtn = $('btn-review-ai') as HTMLButtonElement;
+  const aiBox = $('review-ai-box');
+  const statusEl = $('review-ai-status');
+
+  const problems = models.problems(llmSettings);
+  if (problems.length) {
+    statusEl.textContent = `请先在「对话」右上角配置模型（${problems[0]}）`;
+    return;
+  }
+
+  aiBtn.disabled = true;
+  aiBox.hidden = false;
+  aiBox.textContent = 'AI 正在深度审查源码…';
+  statusEl.textContent = '';
+
+  try {
+    const { item, repo, code, report } = pendingInstall;
+    const world = item.world === 'MAIN' ? 'MAIN' : 'USER_SCRIPT';
+    const stream = models.streamFn(() => llmSettings);
+    const model = models.model(llmSettings);
+    const response = await stream(
+      model,
+      {
+        systemPrompt: AUDIT_SYSTEM_PROMPT,
+        messages: [{
+          role: 'user',
+          content: buildAuditPrompt(code, { name: item.name, repo, matches: item.matches, world }, report),
+          timestamp: Date.now(),
+        }],
+      },
+      { apiKey: llmSettings.apiKey },
+    );
+
+    let full = '';
+    for await (const ev of response) {
+      if (ev.type === 'text_delta') {
+        full += ev.delta;
+        aiBox.textContent = full;
+      } else if (ev.type === 'error') {
+        throw new Error(ev.error?.errorMessage || 'AI 审查失败');
+      }
+    }
+    if (!full.trim()) aiBox.textContent = '模型未返回审查内容。';
+  } catch (err) {
+    aiBox.textContent = `AI 审查失败：${(err as Error).message}`;
+  } finally {
+    aiBtn.disabled = false;
+  }
 });
 
 $('btn-review-install').addEventListener('click', async () => {

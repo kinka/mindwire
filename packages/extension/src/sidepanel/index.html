@@ -157,9 +157,13 @@
             <button type="button" id="btn-review-close" class="ext-btn">取消</button>
           </div>
           <p id="review-meta" class="ext-muted"></p>
-          <textarea id="review-code" rows="10" readonly class="ext-code"></textarea>
+          <div id="review-audit" class="ext-audit"></div>
+          <div id="review-ai-box" class="ext-audit-ai" hidden></div>
+          <textarea id="review-code" rows="9" readonly class="ext-code"></textarea>
           <div class="ext-row">
+            <button type="button" id="btn-review-ai" class="ext-btn">AI 安全审查</button>
             <button type="button" id="btn-review-install" class="ext-btn ext-btn-primary">确认安装并启用</button>
+            <span id="review-ai-status" class="ext-muted"></span>
           </div>
         </div>
 
