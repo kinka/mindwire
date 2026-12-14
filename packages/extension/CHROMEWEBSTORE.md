@@ -47,16 +47,16 @@ English
 
 | Asset | Dimensions | Status | Filename |
 |-------|-----------|--------|----------|
-| Store Icon [REQUIRED] | 128×128 PNG | ✅ Ready | `dist/icons/icon-128.png` |
-| Screenshot 1 [REQUIRED] | 1280×800 | ⬜ Not created | `store-assets/screenshot-1-chat.png` |
-| Screenshot 2 [RECOMMENDED] | 1280×800 | ⬜ Not created | `store-assets/screenshot-2-generator.png` |
-| Screenshot 3 [RECOMMENDED] | 1280×800 | ⬜ Not created | `store-assets/screenshot-3-market.png` |
-| Small Promo Tile [RECOMMENDED] | 440×280 | ⬜ Not created | `store-assets/promo-small.png` |
+| Store Icon [REQUIRED] | 128×128 PNG | ✅ Ready | `icons/icon-128.png` |
+| Screenshot 1 [REQUIRED] | 1280×800 PNG | ✅ Ready | `store-assets/screenshot-1-welcome.png` |
+| Screenshot 2 [RECOMMENDED] | 1280×800 PNG | ✅ Ready | `store-assets/screenshot-2-skills.png` |
+| Screenshot 3 [RECOMMENDED] | 1280×800 PNG | ✅ Ready | `store-assets/screenshot-3-market.png` |
+| Small Promo Tile [RECOMMENDED] | 440×280 PNG | ✅ Ready | `store-assets/promo-small.png` |
 
 ### Screenshot Notes
-- Screenshot 1: Side panel open beside a live web app showing an AI conversation with a write-action approval card.
-- Screenshot 2: "Page Skills" tab showing AI skill generation, editor, and "Export to production" snippet.
-- Screenshot 3: "Shared Market" tab showing GitHub repository skill list and pre-install source code review.
+- Screenshot 1: First-run onboarding guide with live User Scripts status check and quick-start steps.
+- Screenshot 2: "Page Skills" tab showing the Skill Builder Agent, active page skill, and export-to-production workflow.
+- Screenshot 3: "Shared Market" tab showing GitHub registry listing with instant static security scan and AI code audit before installation.
 
 ## Permissions Justification
 
@@ -122,4 +122,4 @@ https://github.com/kinka/mindwire
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 0.1.0 | 2026-12-14 | Initial MV3 release: Side Panel assistant, optional draggable FAB, userScripts skill runtime, AI skill generator, GitHub skill registry with code review, and production code export. | Draft |
+| 0.1.0 | 2026-12-14 | Initial MV3 release: Tab-scoped Side Panel assistant, optional draggable FAB, Skill Builder Agent with DOM inspection & sandbox testing, GitHub/GitLab skill registries with static + AI security audit, onboarding welcome page, and production code export. | Ready for Submission |
