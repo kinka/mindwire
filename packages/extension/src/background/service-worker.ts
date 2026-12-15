@@ -63,6 +63,7 @@ async function syncBridgeRegistration(): Promise<void> {
     id: BRIDGE_SCRIPT_ID,
     matches: origins,
     js: ['content/bridge.js'],
+    allFrames: true,
     runAt: 'document_idle',
     persistAcrossSessions: true,
   }]);
@@ -99,6 +100,7 @@ async function syncUserScripts(): Promise<{ available: boolean; registered: numb
       matches: usMatches,
       js: [{ file: 'content/runner-prelude.js' }],
       world: 'USER_SCRIPT',
+      allFrames: true,
       runAt: 'document_start',
     });
   }
@@ -108,6 +110,7 @@ async function syncUserScripts(): Promise<{ available: boolean; registered: numb
       matches: mainMatches,
       js: [{ file: 'content/runner-prelude.js' }],
       world: 'MAIN',
+      allFrames: true,
       runAt: 'document_start',
     });
   }
@@ -118,6 +121,7 @@ async function syncUserScripts(): Promise<{ available: boolean; registered: numb
       matches: skill.matches,
       js: [{ code: wrapSkillForUserScript(skill) }],
       world: skill.world === 'MAIN' ? 'MAIN' : 'USER_SCRIPT',
+      allFrames: true,
       runAt: 'document_idle',
     });
   }
@@ -126,11 +130,11 @@ async function syncUserScripts(): Promise<{ available: boolean; registered: numb
   return { available: true, registered: skills.length };
 }
 
-/** 立即向指定标签页注入 bridge.js 与匹配技能（若浏览器支持 userScripts.execute 则无需刷新）。 */
+/** 立即向指定标签页（含所有已授权子 frame）注入 bridge.js 与匹配技能。 */
 async function injectIntoTab(tabId: number, url: string): Promise<{ liveInjected: boolean }> {
-  // 1. 确保 bridge.js 已在当前标签页运行
+  // 1. 确保 bridge.js 已在当前标签页及所有已授权子 frame 运行
   try {
-    await chrome.scripting.executeScript({ target: { tabId }, files: ['content/bridge.js'] });
+    await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['content/bridge.js'] });
   } catch (err) {
     console.warn('[MindWire Extension] bridge executeScript failed:', err);
   }
@@ -138,31 +142,64 @@ async function injectIntoTab(tabId: number, url: string): Promise<{ liveInjected
   // 2. 若支持 chrome.userScripts.execute (Chrome 135+)，立即把匹配技能注入当前标签页，免刷新体验
   if (!isUserScriptsAvailable()) return { liveInjected: false };
   const usApi = chrome.userScripts as typeof chrome.userScripts & {
-    execute?: (injection: { target: { tabId: number }; world?: 'USER_SCRIPT' | 'MAIN'; js: Array<{ file?: string; code?: string }> }) => Promise<unknown>;
+    execute?: (injection: { target: { tabId: number; frameIds?: number[] }; world?: 'USER_SCRIPT' | 'MAIN'; js: Array<{ file?: string; code?: string }> }) => Promise<unknown>;
   };
   if (typeof usApi.execute !== 'function') return { liveInjected: false };
 
-  const skills = (await loadSkills()).filter((s) => s.enabled && matchesAny(url, s.matches));
-  if (!skills.length) return { liveInjected: true };
+  const frames = await listAuthorizedFrames(tabId, url);
+  const allSkills = (await loadSkills()).filter((s) => s.enabled);
 
-  for (const world of ['USER_SCRIPT', 'MAIN'] as const) {
-    // 先清掉该世界里旧的已停用/删除技能，防止抢答
-    try {
-      await usApi.execute({ target: { tabId }, world, js: [{ code: 'if (typeof globalThis.__mwExtClear === "function") globalThis.__mwExtClear();' }] });
-    } catch { /* ignore */ }
-    const group = skills.filter((s) => (s.world === 'MAIN' ? 'MAIN' : 'USER_SCRIPT') === world);
-    if (!group.length) continue;
-    try {
-      await usApi.execute({ target: { tabId }, world, js: [{ file: 'content/runner-prelude.js' }] });
-      for (const skill of group) {
-        await usApi.execute({ target: { tabId }, world, js: [{ code: wrapSkillForUserScript(skill) }] });
+  for (const f of frames) {
+    const matched = allSkills.filter((s) => matchesAny(f.href, s.matches));
+    for (const world of ['USER_SCRIPT', 'MAIN'] as const) {
+      try {
+        await usApi.execute({ target: { tabId, frameIds: [f.frameId] }, world, js: [{ code: 'if (typeof globalThis.__mwExtClear === "function") globalThis.__mwExtClear();' }] });
+      } catch { /* ignore */ }
+      const group = matched.filter((s) => (s.world === 'MAIN' ? 'MAIN' : 'USER_SCRIPT') === world);
+      if (!group.length) continue;
+      try {
+        await usApi.execute({ target: { tabId, frameIds: [f.frameId] }, world, js: [{ file: 'content/runner-prelude.js' }] });
+        for (const skill of group) {
+          await usApi.execute({ target: { tabId, frameIds: [f.frameId] }, world, js: [{ code: wrapSkillForUserScript(skill) }] });
+        }
+      } catch (err) {
+        console.warn(`[MindWire Extension] live userScripts.execute (${world}, frame ${f.frameId}) failed:`, err);
+        return { liveInjected: false };
       }
-    } catch (err) {
-      console.warn(`[MindWire Extension] live userScripts.execute (${world}) failed:`, err);
-      return { liveInjected: false };
     }
   }
   return { liveInjected: true };
+}
+
+type FrameInfo = { frameId: number; href: string; origin: string; isTop: boolean };
+
+/** 无需 webNavigation 权限，直接用 executeScript 枚举当前标签页所有已授权可访问的 frame。 */
+async function listAuthorizedFrames(tabId: number, fallbackUrl?: string): Promise<FrameInfo[]> {
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: () => ({ href: location.href, origin: location.origin, isTop: window === window.top }),
+    });
+    const out: FrameInfo[] = [];
+    for (const r of results) {
+      if (typeof r.frameId === 'number' && r.result && typeof r.result.href === 'string' && /^https?:\/\//.test(r.result.href)) {
+        out.push({ frameId: r.frameId, href: r.result.href, origin: r.result.origin, isTop: !!r.result.isTop });
+      }
+    }
+    if (out.length) return out.sort((a, b) => a.frameId - b.frameId);
+  } catch { /* fallback */ }
+  if (fallbackUrl && /^https?:\/\//.test(fallbackUrl)) {
+    try { return [{ frameId: 0, href: fallbackUrl, origin: new URL(fallbackUrl).origin, isTop: true }]; } catch { /* ignore */ }
+  }
+  return [];
+}
+
+async function sendFrameMessage<T = Record<string, unknown>>(tabId: number, frameId: number, msg: Record<string, unknown>): Promise<T | null> {
+  try {
+    return await chrome.tabs.sendMessage(tabId, msg, { frameId }) as T;
+  } catch {
+    return null;
+  }
 }
 
 async function getActiveStatus(tabId?: number): Promise<ExtStatus> {
@@ -259,6 +296,135 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           }
         }
         sendResponse({ ok: true, ...res, liveInjected });
+      } catch (err) {
+        sendResponse({ ok: false, error: (err as Error).message });
+      }
+    })();
+    return true;
+  }
+
+  if (msg.type === 'mw-ext:all_snapshot') {
+    (async () => {
+      try {
+        const tabId = Number(msg.tabId);
+        const url = typeof msg.url === 'string' ? msg.url : undefined;
+        await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['content/bridge.js'] }).catch(() => {});
+        const frames = await listAuthorizedFrames(tabId, url);
+        const top = frames.find((f) => f.frameId === 0) ?? frames[0];
+        if (!top) { sendResponse({ ok: false, error: '未找到可访问的页面帧' }); return; }
+        const topResp = await sendFrameMessage<{ ok?: boolean; snapshot?: Record<string, any> }>(tabId, top.frameId, { type: 'mw-ext:snapshot' });
+        if (!topResp?.ok || !topResp.snapshot) { sendResponse({ ok: false, error: '采集顶层页面快照失败' }); return; }
+        const merged = topResp.snapshot;
+        // 仅对真正跨域的已授权子 frame 做额外聚合（同源子 frame 已由顶层 collectRoots 穿透采集）
+        const crossFrames = frames.filter((f) => f.frameId !== top.frameId && f.origin !== top.origin);
+        for (const cf of crossFrames) {
+          const sub = await sendFrameMessage<{ ok?: boolean; snapshot?: Record<string, any> }>(tabId, cf.frameId, { type: 'mw-ext:snapshot' });
+          if (!sub?.ok || !sub.snapshot) continue;
+          const s = sub.snapshot;
+          merged.frames = [...(merged.frames ?? []), { selector: `cross-origin(${cf.origin})`, url: cf.href, title: s.title || '', crossOrigin: true }];
+          const tag = `cross-origin:${cf.origin}`;
+          merged.headings = [...(merged.headings ?? []), ...(s.headings ?? []).map((h: string) => `[${tag}] ${h}`)].slice(0, 32);
+          merged.tables = [...(merged.tables ?? []), ...(s.tables ?? []).map((t: Record<string, unknown>) => ({ ...t, frame: tag }))].slice(0, 12);
+          merged.forms = [...(merged.forms ?? []), ...(s.forms ?? []).map((fm: Record<string, unknown>) => ({ ...fm, frame: tag }))].slice(0, 12);
+          merged.actions = [...(merged.actions ?? []), ...(s.actions ?? []).map((a: Record<string, unknown>) => ({ ...a, frame: tag }))].slice(0, 70);
+        }
+        sendResponse({ ok: true, snapshot: merged });
+      } catch (err) {
+        sendResponse({ ok: false, error: (err as Error).message });
+      }
+    })();
+    return true;
+  }
+
+  if (msg.type === 'mw-ext:all_query_dom') {
+    (async () => {
+      try {
+        const tabId = Number(msg.tabId);
+        const url = typeof msg.url === 'string' ? msg.url : undefined;
+        await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['content/bridge.js'] }).catch(() => {});
+        const frames = await listAuthorizedFrames(tabId, url);
+        const top = frames.find((f) => f.frameId === 0) ?? frames[0];
+        const targets = top ? [top, ...frames.filter((f) => f.frameId !== top.frameId && f.origin !== top.origin)] : frames;
+        const limit = Math.min(Math.max(1, Number(msg.limit) || 10), 25);
+        let total = 0;
+        const items: Record<string, unknown>[] = [];
+        for (const f of targets) {
+          const resp = await sendFrameMessage<{ ok?: boolean; result?: { total?: number; items?: Record<string, unknown>[] } }>(
+            tabId,
+            f.frameId,
+            { type: 'mw-ext:query_dom', selector: msg.selector, text: msg.text, limit },
+          );
+          if (!resp?.ok || !resp.result) continue;
+          total += resp.result.total ?? 0;
+          for (const it of resp.result.items ?? []) {
+            if (items.length >= limit) break;
+            items.push(f.frameId !== 0 ? { ...it, frame: `cross-origin:${f.origin}` } : it);
+          }
+        }
+        sendResponse({ ok: true, result: { total, shown: items.length, items } });
+      } catch (err) {
+        sendResponse({ ok: false, error: (err as Error).message });
+      }
+    })();
+    return true;
+  }
+
+  if (msg.type === 'mw-ext:all_list_tools') {
+    (async () => {
+      try {
+        const tabId = Number(msg.tabId);
+        const url = typeof msg.url === 'string' ? msg.url : undefined;
+        const frames = await listAuthorizedFrames(tabId, url);
+        const tools: Array<Record<string, unknown>> = [];
+        const seen = new Set<string>();
+        const skillsState: Record<string, unknown> = {};
+        let anyOk = false;
+
+        await Promise.all(frames.map(async (f) => {
+          const resp = await sendFrameMessage<{ ok?: boolean; result?: { tools?: Array<Record<string, unknown>>; state?: { skills?: Record<string, unknown> } } }>(
+            tabId,
+            f.frameId,
+            { type: 'mw-ext:list_tools', domain: msg.domain },
+          );
+          if (!resp?.ok || !resp.result) return;
+          anyOk = true;
+          for (const t of resp.result.tools ?? []) {
+            const name = String(t.name ?? '');
+            if (name && !seen.has(name)) { seen.add(name); tools.push(t); }
+          }
+          if (resp.result.state?.skills) Object.assign(skillsState, resp.result.state.skills);
+        }));
+
+        if (!anyOk) {
+          sendResponse({ ok: false, error: '页面技能未响应（请确认已启用「允许用户脚本」并刷新页面）' });
+          return;
+        }
+        sendResponse({ ok: true, result: { tools, ...(Object.keys(skillsState).length ? { state: { skills: skillsState } } : {}) } });
+      } catch (err) {
+        sendResponse({ ok: false, error: (err as Error).message });
+      }
+    })();
+    return true;
+  }
+
+  if (msg.type === 'mw-ext:all_invoke') {
+    (async () => {
+      try {
+        const tabId = Number(msg.tabId);
+        const url = typeof msg.url === 'string' ? msg.url : undefined;
+        const frames = await listAuthorizedFrames(tabId, url);
+        // 并发路由到所有已授权 frame（由 runner-prelude 的 skillsMap.has(tool) 保证只有真正持有该技能的 frame 响应）
+        const results = await Promise.all(frames.map((f) =>
+          sendFrameMessage<{ ok?: boolean; result?: unknown; error?: string }>(
+            tabId,
+            f.frameId,
+            { type: 'mw-ext:invoke', tool: msg.tool, args: msg.args, approved: !!msg.approved },
+          ),
+        ));
+        const hit = results.find((r) => r?.ok);
+        if (hit) { sendResponse(hit); return; }
+        const errHit = results.find((r) => r?.error);
+        sendResponse({ ok: false, error: errHit?.error || '页面技能未响应' });
       } catch (err) {
         sendResponse({ ok: false, error: (err as Error).message });
       }

@@ -110,11 +110,41 @@ if (!globalThis.__mwExtBridgeLoaded) {
   function isVisible(el: Element): boolean {
     const htmlEl = el as HTMLElement;
     if (htmlEl.hidden) return false;
-    const style = getComputedStyle(el);
+    const win = el.ownerDocument?.defaultView || window;
+    const style = win.getComputedStyle(el);
     return style.display !== 'none' && style.visibility !== 'hidden';
   }
 
-  function describeEl(el: Element): PageSnapshotElement {
+  type RootCtx = { root: Document | ShadowRoot; doc: Document; frame?: string; shadow?: string };
+
+  /** 递归收集主文档、所有可访问同源 iframe，以及所有开放 ShadowRoot（跳过插件自己的 FAB）。 */
+  function collectRoots(root: Document | ShadowRoot = document, doc: Document = document, frame = '', shadow = ''): RootCtx[] {
+    const out: RootCtx[] = [{ root, doc, frame: frame || undefined, shadow: shadow || undefined }];
+
+    // 1. 递归进入开放 Shadow DOM
+    for (const el of [...root.querySelectorAll('*')]) {
+      if (el.hasAttribute('data-mindwire-ext-fab')) continue;
+      if (el.shadowRoot) {
+        const hostSel = buildSelector(el);
+        const nextShadow = shadow ? `${shadow} >>> ${hostSel}` : hostSel;
+        out.push(...collectRoots(el.shadowRoot, doc, frame, nextShadow));
+      }
+    }
+
+    // 2. 递归进入同源 iframe
+    for (const iframe of [...root.querySelectorAll('iframe')]) {
+      try {
+        const subDoc = iframe.contentDocument;
+        if (!subDoc || !subDoc.body) continue;
+        const sel = buildSelector(iframe);
+        const nextFrame = frame ? `${frame} >>> ${sel}` : sel;
+        out.push(...collectRoots(subDoc, subDoc, nextFrame, ''));
+      } catch { /* 跨域 iframe 由 allFrames: true 在各自 frameId 中处理 */ }
+    }
+    return out;
+  }
+
+  function describeEl(el: Element, frame?: string, shadow?: string): PageSnapshotElement {
     const input = el as HTMLInputElement;
     const isSecret = input.type === 'password' || /token|secret|key|passwd/i.test(input.name || input.id || '');
     const text = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -123,6 +153,8 @@ if (!globalThis.__mwExtBridgeLoaded) {
       role: el.getAttribute('role') || undefined,
       text: text || undefined,
       selector: buildSelector(el),
+      ...(frame ? { frame } : {}),
+      ...(shadow ? { shadow } : {}),
       type: input.type || undefined,
       name: input.name || undefined,
       placeholder: isSecret ? undefined : (input.placeholder || undefined),
@@ -132,43 +164,67 @@ if (!globalThis.__mwExtBridgeLoaded) {
   }
 
   function captureSnapshot(): PageSnapshot {
-    const headings = [...document.querySelectorAll('h1, h2, h3')]
-      .filter(isVisible)
-      .map((el) => (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80))
-      .filter(Boolean)
-      .slice(0, 20);
+    const roots = collectRoots();
+    const seenFrames = new Set<string>();
+    const frames: NonNullable<PageSnapshot['frames']> = [];
+    for (const r of roots) {
+      if (r.frame && !seenFrames.has(r.frame)) {
+        seenFrames.add(r.frame);
+        frames.push({ selector: r.frame, url: r.doc.location?.href || '', title: r.doc.title || '' });
+      }
+    }
 
-    const landmarks = [...document.querySelectorAll('header, nav, main, aside, footer, [role="main"], [role="navigation"]')]
-      .filter(isVisible)
-      .map((el) => buildSelector(el))
-      .slice(0, 12);
+    const headings: string[] = [];
+    const landmarks: string[] = [];
+    const tables: PageSnapshot['tables'] = [];
+    const forms: PageSnapshot['forms'] = [];
+    const actions: PageSnapshot['actions'] = [];
 
-    const tables = [...document.querySelectorAll('table')].filter(isVisible).slice(0, 6).map((table) => ({
-      selector: buildSelector(table),
-      headers: [...table.querySelectorAll('thead th, tr:first-child th')]
-        .map((th) => (th.textContent || '').trim().slice(0, 40))
-        .filter(Boolean)
-        .slice(0, 12),
-      rowCount: table.querySelectorAll('tbody tr').length || table.querySelectorAll('tr').length,
-    }));
-
-    const forms = [...document.querySelectorAll('form')].filter(isVisible).slice(0, 6).map((form) => ({
-      selector: buildSelector(form),
-      fields: [...form.querySelectorAll('input, select, textarea, button')]
-        .filter(isVisible)
-        .slice(0, 15)
-        .map(describeEl),
-    }));
-
-    const actions = [...document.querySelectorAll('button, [role="button"], input[type="submit"], a[href], input[type="search"], select')]
-      .filter((el) => isVisible(el) && !el.closest('[data-mindwire-ext-fab]'))
-      .slice(0, 40)
-      .map(describeEl);
+    for (const { root, frame, shadow } of roots) {
+      const prefix = [frame, shadow].filter(Boolean).join(' / ');
+      for (const el of [...root.querySelectorAll('h1, h2, h3')].filter(isVisible)) {
+        const t = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        if (t && headings.length < 24) headings.push(prefix ? `[${prefix}] ${t}` : t);
+      }
+      for (const el of [...root.querySelectorAll('header, nav, main, aside, footer, [role="main"], [role="navigation"]')].filter(isVisible)) {
+        if (landmarks.length < 16) landmarks.push(prefix ? `[${prefix}] ${buildSelector(el)}` : buildSelector(el));
+      }
+      for (const table of [...root.querySelectorAll('table')].filter(isVisible)) {
+        if (tables.length >= 8) break;
+        tables.push({
+          selector: buildSelector(table),
+          ...(frame ? { frame } : {}),
+          ...(shadow ? { shadow } : {}),
+          headers: [...table.querySelectorAll('thead th, tr:first-child th')]
+            .map((th) => (th.textContent || '').trim().slice(0, 40))
+            .filter(Boolean)
+            .slice(0, 12),
+          rowCount: table.querySelectorAll('tbody tr').length || table.querySelectorAll('tr').length,
+        });
+      }
+      for (const form of [...root.querySelectorAll('form')].filter(isVisible)) {
+        if (forms.length >= 8) break;
+        forms.push({
+          selector: buildSelector(form),
+          ...(frame ? { frame } : {}),
+          ...(shadow ? { shadow } : {}),
+          fields: [...form.querySelectorAll('input, select, textarea, button')]
+            .filter(isVisible)
+            .slice(0, 15)
+            .map((el) => describeEl(el, frame, shadow)),
+        });
+      }
+      for (const el of [...root.querySelectorAll('button, [role="button"], input[type="submit"], input[type="radio"], input[type="checkbox"], a[href], input[type="search"], select')].filter((n) => isVisible(n) && !n.closest('[data-mindwire-ext-fab]'))) {
+        if (actions.length >= 50) break;
+        actions.push(describeEl(el, frame, shadow));
+      }
+    }
 
     return {
       url: location.href,
       origin: location.origin,
       title: document.title,
+      ...(frames.length ? { frames } : {}),
       headings,
       landmarks,
       tables,
@@ -182,21 +238,24 @@ if (!globalThis.__mwExtBridgeLoaded) {
     const selector = typeof params.selector === 'string' ? params.selector.trim() : '';
     const textQuery = typeof params.text === 'string' ? params.text.trim().toLowerCase() : '';
 
-    let matched: Element[] = [];
-    if (selector) {
-      matched = [...document.querySelectorAll(selector)].filter((el) => !el.closest('[data-mindwire-ext-fab]'));
-    } else if (textQuery) {
-      const all = [...document.querySelectorAll('body *')].filter((el) => !el.closest('[data-mindwire-ext-fab]') && isVisible(el));
-      // 优先叶子或直接包含目标文本的紧凑节点
-      matched = all.filter((el) => {
-        const txt = (el.textContent || '').trim().toLowerCase();
-        if (!txt || !txt.includes(textQuery) || txt.length > 300) return false;
-        const childHit = [...el.children].some((c) => (c.textContent || '').trim().toLowerCase().includes(textQuery));
-        return !childHit;
-      });
+    const matched: Array<{ el: Element; frame?: string; shadow?: string }> = [];
+    for (const { root, frame, shadow } of collectRoots()) {
+      if (selector) {
+        for (const el of [...root.querySelectorAll(selector)]) {
+          if (!el.closest('[data-mindwire-ext-fab]')) matched.push({ el, frame, shadow });
+        }
+      } else if (textQuery) {
+        const all = [...root.querySelectorAll('*')].filter((el) => !el.closest('[data-mindwire-ext-fab]') && isVisible(el));
+        for (const el of all) {
+          const txt = (el.textContent || '').trim().toLowerCase();
+          if (!txt || !txt.includes(textQuery) || txt.length > 300) continue;
+          const childHit = [...el.children].some((c) => (c.textContent || '').trim().toLowerCase().includes(textQuery));
+          if (!childHit) matched.push({ el, frame, shadow });
+        }
+      }
     }
 
-    const items = matched.slice(0, limit).map((el) => {
+    const items = matched.slice(0, limit).map(({ el, frame, shadow }) => {
       const parent = el.parentElement;
       const attrs: Record<string, string> = {};
       for (const a of ['id', 'role', 'name', 'type', 'aria-label', 'data-testid', 'placeholder', 'href']) {
@@ -206,6 +265,8 @@ if (!globalThis.__mwExtBridgeLoaded) {
       return {
         tag: el.tagName.toLowerCase(),
         selector: buildSelector(el),
+        ...(frame ? { frame } : {}),
+        ...(shadow ? { shadow } : {}),
         parentSelector: parent ? buildSelector(parent) : undefined,
         classes: [...el.classList].slice(0, 6),
         text: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120),
@@ -224,7 +285,8 @@ if (!globalThis.__mwExtBridgeLoaded) {
   let fabResizeHandler: (() => void) | null = null;
 
   function mountFab() {
-    if (fabHost || !document.body) return;
+    // 仅在顶层窗口渲染悬浮球，避免 allFrames: true 在子 iframe 中重复出现
+    if (window !== window.top || fabHost || !document.body) return;
     const host = document.createElement('div');
     host.dataset.mindwireExtFab = '';
     const shadow = host.attachShadow({ mode: 'closed' });

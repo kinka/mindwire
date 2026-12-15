@@ -37,7 +37,8 @@ if (!globalThis.__mwExtPreludeLoaded) {
   globalThis.__mwExtRegister = (id: string, skill: SkillDefinition) => {
     if (!skill || typeof skill !== 'object') return;
     const normalized: SkillDefinition = { ...skill, id: skill.id || id };
-    skillsMap.set(id, normalized);
+    // 统一用最终暴露给模型的 normalized.id 做 key，避免外部存储 id 与源码内 id 不一致导致 invoke 静默丢弃
+    skillsMap.set(normalized.id, normalized);
     rebuild();
   };
 

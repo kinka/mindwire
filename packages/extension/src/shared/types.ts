@@ -62,6 +62,8 @@ export type PageSnapshotElement = {
   role?: string;
   text?: string;
   selector: string;
+  frame?: string;
+  shadow?: string;
   type?: string;
   name?: string;
   placeholder?: string;
@@ -73,10 +75,11 @@ export type PageSnapshot = {
   url: string;
   origin: string;
   title: string;
+  frames?: { selector: string; url: string; title: string; crossOrigin?: boolean }[];
   headings: string[];
   landmarks: string[];
-  tables: { selector: string; headers: string[]; rowCount: number }[];
-  forms: { selector: string; fields: PageSnapshotElement[] }[];
+  tables: { selector: string; frame?: string; shadow?: string; headers: string[]; rowCount: number }[];
+  forms: { selector: string; frame?: string; shadow?: string; fields: PageSnapshotElement[] }[];
   actions: PageSnapshotElement[];
 };
 

@@ -57,7 +57,10 @@ const BUILDER_SYSTEM_PROMPT = `你是 MindWire 技能构建智能体（Skill Bui
   - \`params\`: \`Record<string, string>\`（**值必须是纯字符串说明**，例如 \`{ status: '在场状态，如 在场 / 离场', keyword: '人员姓名或编号' }\`；**严禁写成对象**，否则工具说明会出现 \`[object Object]\`！）
   - \`confirm\`: 仅 \`sideEffect: 'write'\` 时提供，\`(params) => ({ title: string, summary: string })\`
   - \`handler(params)\`: 返回 \`{ ok: true, data }\` 或 \`{ ok: false, error }\`（支持 \`async\`）。
-- 常见组件库注意：
+- 常见组件库、iframe 与 Shadow DOM 注意：
+  - **同源 iframe**：若 \`capture_page_snapshot\` 返回了 \`frames\` 或 \`query_dom\` 结果带 \`frame\` 字段（例如 \`#container\`），说明目标内容在同源 iframe 里！代码里务必通过 \`document.querySelector('#container')?.contentDocument\` 读取和操作元素，不能只查顶层 \`document\`。
+  - **跨域 iframe**：若 \`frame\` 以 \`cross-origin:\` 开头，说明目标内容在跨域 iframe 中，无法从顶层读 \`contentDocument\`，应直接按当前 \`document\` 写逻辑并在 \`matches\` 中加入该子 iframe 的 origin（扩展支持 \`allFrames: true\` 直接注入到子 iframe）。
+  - **Shadow DOM**：若 \`query_dom\` 结果带 \`shadow\` 字段（例如 \`my-dialog >>> my-form\`），需依次通过 \`host.shadowRoot.querySelector(...)\` 穿透访问内部元素。
   - Element UI 表格常含固定列副本，优先用 \`.el-table__body-wrapper table.el-table__body tbody tr\` 和 \`.el-table__header-wrapper table.el-table__header thead th\`；不要因为多个 \`.el-table__body\` 就报错返回 0。
   - Element UI 下拉框（\`.el-select\`）可点击输入框展开 \`.el-select-dropdown:not([style*="display: none"]) .el-select-dropdown__item\` 按文字点击选择，再点「查询」按钮并等待表格刷新。
   - 若页面有「更多条件」折叠项，请留意其中可能包含日期/年份等筛选字段。

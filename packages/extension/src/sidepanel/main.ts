@@ -66,12 +66,16 @@ function makeTabDriver(tabId: number, url: string): Driver {
   return {
     protocol: 'mindwire-ext/1',
     async listTools(domain?: string) {
-      const resp = await sendToTab<{ ok?: boolean; result?: unknown; error?: string }>(tabId, url, { type: 'mw-ext:list_tools', domain });
+      let resp = await chrome.runtime.sendMessage({ type: 'mw-ext:all_list_tools', tabId, url, domain });
+      if (!resp?.ok) {
+        await chrome.runtime.sendMessage({ type: 'mw-ext:sync', tabId, url });
+        resp = await chrome.runtime.sendMessage({ type: 'mw-ext:all_list_tools', tabId, url, domain });
+      }
       if (!resp?.ok) throw new Error(resp?.error || '无法读取当前页面技能');
       return resp.result as Awaited<ReturnType<Driver['listTools']>>;
     },
     async invoke(tool: string, args: Record<string, unknown>) {
-      const resp = await sendToTab<{ ok?: boolean; result?: unknown; error?: string }>(tabId, url, { type: 'mw-ext:invoke', tool, args, approved: false });
+      const resp = await chrome.runtime.sendMessage({ type: 'mw-ext:all_invoke', tabId, url, tool, args, approved: false });
       if (!resp?.ok) throw new Error(resp?.error || '页面技能调用失败');
       return resp.result as Awaited<ReturnType<Driver['invoke']>>;
     },
@@ -379,12 +383,12 @@ function appendLog(box: HTMLElement, step: BuilderStep) {
 function makeBuilderHost(tabId: number, url: string): BuilderHost {
   return {
     async captureSnapshot() {
-      const resp = await sendToTab<{ ok?: boolean; snapshot?: PageSnapshot }>(tabId, url, { type: 'mw-ext:snapshot' });
-      if (!resp?.ok || !resp.snapshot) throw new Error('无法采集页面结构，请刷新页面后重试');
+      const resp = await chrome.runtime.sendMessage({ type: 'mw-ext:all_snapshot', tabId, url }) as { ok?: boolean; snapshot?: PageSnapshot; error?: string };
+      if (!resp?.ok || !resp.snapshot) throw new Error(resp?.error || '无法采集页面结构，请刷新页面后重试');
       return resp.snapshot;
     },
     async queryDom(params) {
-      const resp = await sendToTab<{ ok?: boolean; result?: unknown; error?: string }>(tabId, url, { type: 'mw-ext:query_dom', ...params });
+      const resp = await chrome.runtime.sendMessage({ type: 'mw-ext:all_query_dom', tabId, url, ...params }) as { ok?: boolean; result?: unknown; error?: string };
       if (!resp?.ok) throw new Error(resp?.error || 'DOM 查询失败');
       return resp.result;
     },
