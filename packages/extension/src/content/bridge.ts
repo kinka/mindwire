@@ -2,7 +2,8 @@
 // 1. 桥接扩展 Side Panel 与页面里运行的技能容器（USER_SCRIPT / MAIN 世界）
 // 2. 采集页面精简 DOM 骨架（供 AI 自动生成技能，自动屏蔽敏感输入值）
 // 3. 可选渲染可拖动的页面悬浮球 FAB（点击打开 Side Panel）
-import { BRIDGE_CHANNEL, type PageSnapshot, type PageSnapshotElement } from '../shared/types.ts';
+import { mergeLiveSkills, mergeToolLists, type LiveSkill, type ToolList } from '../shared/tools.ts';
+import { BRIDGE_CHANNEL, CONFIRM_WAIT_MS, INVOKE_TIMEOUT_MS, type PageSnapshot, type PageSnapshotElement } from '../shared/types.ts';
 import { MARK_SVG } from '../../../mindwire/src/core/brand.ts';
 
 declare global {
@@ -17,9 +18,17 @@ if (!globalThis.__mwExtBridgeLoaded) {
     resolve: (v: unknown) => void;
     reject: (e: Error) => void;
     timer: ReturnType<typeof setTimeout>;
+    /** 超时处理；等用户确认期间停表，确认后用它重新计时 */
+    expire: () => void;
   };
 
+  type RunnerReply = { ok?: boolean; result?: unknown; error?: string };
+
+  class InvokeTimeout extends Error {}
+
   const pending = new Map<string, PendingCall>();
+  /** 要收齐多个执行环境（USER_SCRIPT / MAIN）回复的请求 */
+  const collecting = new Map<string, (reply: RunnerReply) => void>();
 
   // 监听来自 runner-prelude 的回复与写操作审批请求
   window.addEventListener('message', (event) => {
@@ -33,31 +42,27 @@ if (!globalThis.__mwExtBridgeLoaded) {
     }
 
     if (msg.type === 'confirm_request') {
-      (async () => {
-        try {
-          const resp = await chrome.runtime.sendMessage({
-            type: 'mw-ext:confirm-request',
-            spec: msg.spec,
-            url: location.href,
-            title: document.title,
-          });
-          window.postMessage({
-            channel: BRIDGE_CHANNEL,
-            from: 'bridge',
-            type: 'confirm_reply',
-            confirmId: msg.confirmId,
-            approved: !!resp?.approved,
-          }, '*');
-        } catch {
-          window.postMessage({
-            channel: BRIDGE_CHANNEL,
-            from: 'bridge',
-            type: 'confirm_reply',
-            confirmId: msg.confirmId,
-            approved: false,
-          }, '*');
-        }
-      })();
+      const reqId = String(msg.reqId ?? '');
+      const entry = pending.get(reqId);
+      const answer = (reply: { approved: boolean; timeout?: boolean }) => {
+        window.postMessage({ channel: BRIDGE_CHANNEL, from: 'bridge', type: 'confirm_reply', confirmId: msg.confirmId, ...reply }, '*');
+      };
+      // 调用已经超时或取消：不再请用户确认，否则会出现「报了失败却又执行」
+      if (!entry) { answer({ approved: false }); return; }
+      clearTimeout(entry.timer);
+      let settled = false;
+      const settle = (reply: { approved: boolean; timeout?: boolean }) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(waitTimer);
+        if (pending.get(reqId) !== entry) { answer({ approved: false }); return; }
+        entry.timer = setTimeout(entry.expire, INVOKE_TIMEOUT_MS); // 确认之后才重新开始计时
+        answer(reply);
+      };
+      const waitTimer = setTimeout(() => settle({ approved: false, timeout: true }), CONFIRM_WAIT_MS);
+      chrome.runtime.sendMessage({
+        type: 'mw-ext:confirm-request', callId: reqId, spec: msg.spec, url: location.href, title: document.title,
+      }).then((resp) => settle({ approved: resp?.approved === true }), () => settle({ approved: false }));
       return;
     }
 
@@ -73,6 +78,8 @@ if (!globalThis.__mwExtBridgeLoaded) {
     }
 
     const reqId = typeof msg.reqId === 'string' ? msg.reqId : '';
+    const collect = collecting.get(reqId);
+    if (collect) { collect(msg); return; }
     const entry = pending.get(reqId);
     if (!entry) return;
     pending.delete(reqId);
@@ -81,14 +88,36 @@ if (!globalThis.__mwExtBridgeLoaded) {
     else entry.reject(new Error(msg.error || 'Skill invocation failed'));
   });
 
-  function callRunner(payload: Record<string, unknown>, timeoutMs = 15_000): Promise<unknown> {
+  function invokeRunner(reqId: string, payload: Record<string, unknown>): Promise<unknown> {
     return new Promise((resolve, reject) => {
-      const reqId = `r_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-      const timer = setTimeout(() => {
+      const expire = () => {
         pending.delete(reqId);
-        reject(new Error('页面技能未响应（请确认已启用「允许用户脚本」并刷新页面）'));
-      }, timeoutMs);
-      pending.set(reqId, { resolve, reject, timer });
+        cancelRunner(reqId);
+        reject(new InvokeTimeout(`页面技能 ${INVOKE_TIMEOUT_MS / 1000} 秒内没有返回结果。如果是写入或跳转，可能已经执行：先用读取动作核实，不要直接重试`));
+      };
+      pending.set(reqId, { resolve, reject, expire, timer: setTimeout(expire, INVOKE_TIMEOUT_MS) });
+      window.postMessage({ channel: BRIDGE_CHANNEL, from: 'bridge', reqId, type: 'invoke', ...payload }, '*');
+    });
+  }
+
+  function cancelRunner(reqId: string) {
+    window.postMessage({ channel: BRIDGE_CHANNEL, from: 'bridge', reqId, type: 'cancel' }, '*');
+  }
+
+  /**
+   * 向两个执行环境都问一遍。页面不知道会有几个环境回复：第一个回来后再等 graceMs 收齐；
+   * firstMs 内一个都没有就返回空数组。
+   */
+  function collectRunner(payload: Record<string, unknown>, firstMs: number, graceMs = 100): Promise<RunnerReply[]> {
+    return new Promise((resolve) => {
+      const reqId = `r_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const replies: RunnerReply[] = [];
+      const finish = () => { collecting.delete(reqId); resolve(replies); };
+      let timer = setTimeout(finish, firstMs);
+      collecting.set(reqId, (reply) => {
+        replies.push(reply);
+        if (replies.length === 1) { clearTimeout(timer); timer = setTimeout(finish, graceMs); }
+      });
       window.postMessage({ channel: BRIDGE_CHANNEL, from: 'bridge', reqId, ...payload }, '*');
     });
   }
@@ -424,14 +453,22 @@ if (!globalThis.__mwExtBridgeLoaded) {
 
     if (msg.type === 'mw-ext:wait_test') {
       const testId = String(msg.testId || '');
-      const timer = setTimeout(() => {
+      const expire = () => {
         pending.delete(testId);
         sendResponse({ ok: false, error: '试跑超时（请确认已开启「允许用户脚本」）' });
-      }, 12_000);
+      };
       pending.set(testId, {
         resolve: (result) => sendResponse({ ok: true, result }),
         reject: (err) => sendResponse({ ok: false, error: err.message }),
-        timer,
+        expire,
+        timer: setTimeout(expire, 12_000),
+      });
+      return true;
+    }
+
+    if (msg.type === 'mw-ext:describe') {
+      void collectRunner({ type: 'describe' }, 800).then((replies) => {
+        sendResponse({ ok: true, skills: mergeLiveSkills(replies.filter((r) => r.ok).map((r) => r.result as LiveSkill[])) });
       });
       return true;
     }
@@ -439,8 +476,10 @@ if (!globalThis.__mwExtBridgeLoaded) {
     if (msg.type === 'mw-ext:list_tools') {
       (async () => {
         try {
-          const result = await callRunner({ type: 'list_tools', domain: msg.domain }, 4_000);
-          sendResponse({ ok: true, result });
+          const replies = await collectRunner({ type: 'list_tools', domain: msg.domain }, 4_000);
+          const lists = replies.filter((r) => r.ok).map((r) => r.result as ToolList);
+          if (!lists.length) throw new Error(replies.find((r) => r.error)?.error || '页面技能未响应（请确认已启用「允许用户脚本」并刷新页面）');
+          sendResponse({ ok: true, result: mergeToolLists(lists) });
         } catch (err) {
           sendResponse({ ok: false, error: (err as Error).message });
         }
@@ -448,13 +487,26 @@ if (!globalThis.__mwExtBridgeLoaded) {
       return true;
     }
 
+    if (msg.type === 'mw-ext:cancel') {
+      const reqId = String(msg.callId);
+      const entry = pending.get(reqId);
+      if (entry) {
+        pending.delete(reqId);
+        clearTimeout(entry.timer);
+        cancelRunner(reqId);
+        entry.reject(new Error('已取消'));
+      }
+      sendResponse({ ok: true });
+      return false;
+    }
+
     if (msg.type === 'mw-ext:invoke') {
       (async () => {
         try {
-          const result = await callRunner({ type: 'invoke', tool: msg.tool, args: msg.args, approved: !!msg.approved }, 30_000);
+          const result = await invokeRunner(String(msg.callId), { tool: msg.tool, args: msg.args, approved: !!msg.approved });
           sendResponse({ ok: true, result });
         } catch (err) {
-          sendResponse({ ok: false, error: (err as Error).message });
+          sendResponse({ ok: false, error: (err as Error).message, timedOut: err instanceof InvokeTimeout });
         }
       })();
       return true;

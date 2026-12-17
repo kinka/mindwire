@@ -83,6 +83,8 @@ export type SkillDefinition = {
   available?: Availability;
   /** 这个技能相关的页面状态（当前选中的单据、筛选条件……），每轮开始时附给模型。要短，别放整张表。 */
   state?: () => unknown;
+  /** 给用户看的使用场景，不给模型：label 是按钮文字，prompt 是点了之后发给智能体的话（含【待填内容】时只填进输入框）。 */
+  scenes?: { label: string; prompt: string }[];
   actions: Record<string, SkillAction>;
 };
 

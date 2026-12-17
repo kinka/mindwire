@@ -7,6 +7,7 @@ export * as store from '../agent/store.ts';
 export type { Settings, ApiKind, SettingsStoreOptions, FailureHelp, FailureContext } from '../agent/model.ts';
 export type { Session, SessionSummary, SessionStore, PageRef } from '../agent/store.ts';
 export { Trimmer, budget, estimate, trimContext, type Stash } from '../agent/trim.ts';
+export { isStalled, recoverStalled } from '../agent/stall.ts';
 export { LengthGuard, LENGTH_NOTICE, LENGTH_STOP } from '../agent/limits.ts';
 export { summarizeContext, buildSummaryInput, summaryPrompt, type SummaryInput, type SummaryOptions, type SummaryStream } from '../agent/summary.ts';
 export { hiddenTag, isHidden, textOf, userText, titleOf, summaryTranscript, type SummarySource } from '../agent/context.ts';

@@ -85,6 +85,11 @@ export type PageSnapshot = {
 
 export const BRIDGE_CHANNEL = 'mindwire-ext/1';
 
+/** 动作自身的执行时限，不含等用户确认的时间。 */
+export const INVOKE_TIMEOUT_MS = 30_000;
+/** 等用户确认的时限。加上执行时限要小于 5 分钟：Chrome 会终止处理单个消息超过 5 分钟的 service worker。 */
+export const CONFIRM_WAIT_MS = 240_000;
+
 export type ExtStatus = {
   userScriptsAvailable: boolean;
   tabId?: number;

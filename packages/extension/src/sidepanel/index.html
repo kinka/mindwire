@@ -48,6 +48,10 @@
     <main class="ext-main">
       <section id="pane-chat" class="ext-pane active">
         <div id="onboarding-card" class="ext-onboard" hidden></div>
+        <details id="tools-box" class="ext-tools" hidden>
+          <summary><span id="tools-summary"></span></summary>
+          <div id="tools-body" class="ext-tools-body"></div>
+        </details>
         <div id="chat-root"></div>
       </section>
 
@@ -55,73 +59,6 @@
         <div class="ext-toolbar">
           <button type="button" id="btn-ai-gen" class="ext-btn ext-btn-primary">AI 生成当前页技能</button>
           <button type="button" id="btn-new-skill" class="ext-btn">新建技能</button>
-        </div>
-
-        <div id="ai-gen-box" class="ext-card" hidden>
-          <label class="ext-field">
-            <span>补充说明（可选，例如：支持筛选待处理订单并导出）</span>
-            <input type="text" id="ai-gen-hint" placeholder="留空则自动分析当前页面结构生成">
-          </label>
-          <div class="ext-row">
-            <button type="button" id="btn-ai-run" class="ext-btn ext-btn-primary">启动智能体生成</button>
-            <button type="button" id="btn-ai-stop" class="ext-btn ext-btn-danger" hidden>停止</button>
-            <button type="button" id="btn-ai-cancel" class="ext-btn">取消</button>
-            <span id="ai-gen-status" class="ext-muted"></span>
-          </div>
-          <div id="ai-gen-log" class="ext-log" hidden></div>
-        </div>
-
-        <div id="skill-editor" class="ext-card" hidden>
-          <div class="ext-row ext-between">
-            <strong id="editor-title">编辑技能</strong>
-            <button type="button" id="btn-editor-close" class="ext-btn">收起</button>
-          </div>
-          <div class="ext-grid-2">
-            <label class="ext-field">
-              <span>技能 ID</span>
-              <input type="text" id="ed-id" placeholder="如 orders-helper">
-            </label>
-            <label class="ext-field">
-              <span>名称</span>
-              <input type="text" id="ed-name" placeholder="如 订单列表助手">
-            </label>
-          </div>
-          <label class="ext-field">
-            <span>简介</span>
-            <input type="text" id="ed-desc" placeholder="一句话说明这个技能提供什么能力">
-          </label>
-          <div class="ext-grid-2">
-            <label class="ext-field">
-              <span>匹配 URL（每行一条 Match Pattern）</span>
-              <textarea id="ed-matches" rows="2" placeholder="https://example.com/*"></textarea>
-            </label>
-            <label class="ext-field">
-              <span>执行环境</span>
-              <select id="ed-world">
-                <option value="USER_SCRIPT">USER_SCRIPT（隔离安全，推荐）</option>
-                <option value="MAIN">MAIN（可访问页面 JS 变量）</option>
-              </select>
-            </label>
-          </div>
-          <div class="ext-field">
-            <span>用技能构建智能体继续修改（会自己查 DOM、沙箱试跑并修正）</span>
-            <div class="ext-row">
-              <input type="text" id="ed-ai-input" placeholder="如：改用 .ant-table-row 读取表格 / 增加按状态筛选动作" style="flex:1">
-              <button type="button" id="btn-ed-ai-run" class="ext-btn ext-btn-primary">AI 修改</button>
-              <button type="button" id="btn-ed-ai-stop" class="ext-btn ext-btn-danger" hidden>停止</button>
-              <button type="button" id="btn-ed-ai-undo" class="ext-btn" hidden>撤销</button>
-            </div>
-            <div id="ed-ai-log" class="ext-log" hidden></div>
-          </div>
-          <label class="ext-field">
-            <span>技能源码（标准 MindWire Skill，验证通过可直接导出上线）</span>
-            <textarea id="ed-code" rows="12" spellcheck="false" class="ext-code"></textarea>
-          </label>
-          <div class="ext-row">
-            <button type="button" id="btn-ed-save" class="ext-btn ext-btn-primary">保存并注入</button>
-            <button type="button" id="btn-ed-export" class="ext-btn">导出业务接入代码</button>
-            <span id="ed-msg" class="ext-muted"></span>
-          </div>
         </div>
 
         <div id="export-box" class="ext-card" hidden>

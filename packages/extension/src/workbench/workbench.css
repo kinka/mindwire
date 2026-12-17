@@ -1,0 +1,100 @@
+/* 技能工作台：配色变量和按钮沿用 sidepanel/style.css */
+:root { color-scheme: light dark; --tok-key: #8a3f9e; --tok-str: #3f7021; --tok-num: #a3541b; --tok-fn: #1f5fa8; }
+@media (prefers-color-scheme: dark) { :root { --tok-key: #d19be0; --tok-str: #a9cf83; --tok-num: #e3a36f; --tok-fn: #86b6ee; } }
+
+#wb { height: 100%; display: grid; grid-template: auto minmax(0, 1fr) / 210px minmax(0, 1fr) 340px; }
+.wb-top { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--soft); }
+.wb-gap { flex: 1; }
+
+.wb-side { border-right: 1px solid var(--line); background: var(--soft); overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
+.wb-side-actions { display: grid; gap: 6px; }
+.wb-skills { display: grid; gap: 2px; }
+.wb-skill { width: 100%; display: grid; gap: 1px; text-align: left; border: 0; border-radius: 6px; padding: 7px 9px; background: none; color: var(--fg); font: inherit; cursor: pointer; }
+.wb-skill:hover { background: var(--bg); }
+.wb-skill[aria-current=true] { background: var(--accent-soft); }
+.wb-skill b { font-size: 12.5px; overflow-wrap: anywhere; }
+.wb-skill span { font-size: 12px; color: var(--muted); }
+.wb-skill .busy { color: var(--accent-ink); }
+
+.wb-main { min-width: 0; display: flex; flex-direction: column; }
+.wb-bar { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.wb-bar select { max-width: 130px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 6px; padding: 4px 6px; font-size: 12px; }
+.wb-bar [aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+#editor { flex: 1; min-height: 0; }
+.wb-ai { border-top: 1px solid var(--line); background: var(--soft); padding: 10px 12px; display: grid; gap: 8px; }
+.wb-ai .ext-log { max-height: 150px; font-size: 12px; }
+#message { margin: 0; font-size: 12.5px; white-space: pre-line; overflow-wrap: anywhere; max-height: 110px; overflow: auto; }
+#message.error { color: var(--danger); }
+.wb-ai-row { display: flex; gap: 8px; align-items: stretch; }
+.wb-ai-row textarea { flex: 1; resize: vertical; min-height: 44px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 6px; padding: 7px 9px; font: 13px/1.45 inherit; font-family: inherit; }
+.wb-ai-buttons { display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+
+.wb-right { border-left: 1px solid var(--line); overflow: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+.wb-right-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.wb-actions { display: grid; gap: 6px; }
+.wb-actions.stale { opacity: .55; }
+.wb-action { border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.wb-action.open { border-color: var(--accent); }
+.wb-action.removed { border-style: dashed; padding: 8px 10px; color: var(--muted); }
+.wb-action.removed code { text-decoration: line-through; }
+.wb-action-head { width: 100%; display: grid; gap: 3px; text-align: left; border: 0; background: none; color: var(--fg); padding: 8px 10px; font: inherit; cursor: pointer; border-radius: 8px; }
+.wb-action-head:hover { background: var(--soft); }
+.wb-action-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.wb-action code { font: 600 13px var(--mono); overflow-wrap: anywhere; }
+.wb-action-desc { color: var(--muted); font-size: 12px; }
+.wb-right .ext-effect, .wb-mark { font-size: 11.5px; }
+.wb-mark { border-radius: 999px; padding: 0 6px; background: var(--accent-soft); color: var(--accent-ink); }
+.wb-mark.warn { background: var(--warn-bg); color: var(--fg); box-shadow: inset 0 0 0 1px var(--warn-line); }
+.wb-action-body { padding: 2px 10px 10px; display: grid; gap: 8px; }
+.wb-right .ext-act-params, .wb-right .ext-field, .wb-right .ext-act-blocked { font-size: 12px; }
+.wb-result { margin: 0; max-height: 280px; overflow: auto; background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.wb-result.error { color: var(--danger); }
+#scenes { display: grid; gap: 6px; margin-top: 6px; }
+.wb-scenes { border-top: 1px solid var(--line); padding-top: 10px; }
+.wb-scene { border-left: 2px solid var(--accent); padding: 1px 0 1px 9px; font-size: 12px; overflow-wrap: anywhere; }
+.wb-scene b { display: block; font-size: 12.5px; }
+.wb-scene span { color: var(--muted); }
+.wb-meta { border-top: 1px solid var(--line); padding-top: 10px; }
+.wb-meta > summary { cursor: pointer; font-weight: 600; font-size: 12px; }
+.wb-meta .ext-field { margin-top: 8px; }
+.wb-meta input[readonly] { color: var(--muted); background: var(--soft); }
+button:focus-visible, summary:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+#editor .cm-editor { height: 100%; background: var(--bg); color: var(--fg); }
+#editor .cm-editor.cm-focused { outline: none; }
+#editor .cm-scroller { font: 13px/1.6 var(--mono); }
+#editor .cm-gutters { background: var(--soft); color: var(--muted); border-right: 1px solid var(--line); }
+#editor .cm-activeLine, #editor .cm-activeLineGutter { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+#editor .cm-cursor { border-left-color: var(--fg); }
+#editor .cm-selectionBackground, #editor .cm-focused .cm-selectionBackground { background: color-mix(in srgb, var(--accent) 32%, transparent) !important; }
+#editor .cm-panels, .cm-tooltip { background: var(--soft) !important; color: var(--fg) !important; border-color: var(--line) !important; }
+#editor .cm-panels-top { border-bottom: 1px solid var(--line); }
+#editor .cm-panel.cm-search, #editor .cm-panel.cm-gotoLine { padding: 8px 36px 8px 12px; font: 13px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif; }
+#editor .cm-panel.cm-search label { display: inline-flex; align-items: center; gap: 5px; margin: 0 6px 0 4px; font-size: 13px; cursor: pointer; }
+#editor .cm-panel.cm-search input[type=checkbox] { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+#editor .cm-panel .cm-textfield { width: 240px; max-width: 100%; margin: 3px 8px 3px 0; padding: 5px 9px; font: inherit; font-size: 13px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
+#editor .cm-panel .cm-button { margin: 3px 6px 3px 0; padding: 5px 11px; font: inherit; font-size: 13px; font-weight: 600; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); cursor: pointer; }
+#editor .cm-panel .cm-button:hover { border-color: var(--accent); }
+#editor .cm-panel [name=close] { top: 6px; right: 10px; width: 26px; height: 26px; font-size: 20px; line-height: 1; color: var(--muted); cursor: pointer; }
+#editor .cm-searchMatch { background: color-mix(in srgb, var(--warn-line) 45%, transparent); }
+#editor .cm-searchMatch-selected { background: color-mix(in srgb, var(--accent) 60%, transparent); }
+.cm-tooltip { font-size: 13px; }
+#editor .cm-changedLine { background: color-mix(in srgb, var(--accent) 16%, transparent) !important; }
+#editor .cm-changedText { background: color-mix(in srgb, var(--accent) 34%, transparent) !important; }
+#editor .cm-deletedChunk { background: color-mix(in srgb, var(--danger) 12%, transparent) !important; }
+#editor .cm-deletedText { background: color-mix(in srgb, var(--danger) 28%, transparent) !important; }
+.tok-keyword, .tok-bool, .tok-null, .tok-atom { color: var(--tok-key); }
+.tok-string, .tok-string2 { color: var(--tok-str); }
+.tok-number { color: var(--tok-num); }
+.tok-variableName.tok-definition, .tok-propertyName.tok-definition, .tok-definition { color: var(--tok-fn); }
+.tok-comment { color: var(--muted); font-style: italic; }
+.tok-operator, .tok-punctuation { color: inherit; }
+
+@media (max-width: 980px) {
+  #wb { grid-template: auto auto minmax(420px, 1fr) auto / minmax(0, 1fr); overflow: auto; }
+  .wb-side, .wb-right { border: 0; border-bottom: 1px solid var(--line); overflow: visible; }
+  #editor { flex: none; height: 420px; }
+  .wb-side-actions { display: flex; }
+  .wb-skills { display: flex; overflow-x: auto; }
+  .wb-skill { width: auto; flex: none; }
+}

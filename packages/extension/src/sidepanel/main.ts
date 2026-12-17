@@ -1,19 +1,21 @@
 // Side Panel 主入口：
 // - 对话：复用 @kinka/mindwire 的 AgentRuntime + ChatPanel + PageHub（通过 ChromeTabDriver 桥接当前活跃标签页）
-// - 页面技能：查看/新建/编辑/启停/删除/导出接入代码 + AI 一键分析当前页面生成技能
+// - 页面技能：查看/启停/删除/导出接入代码；新建、编辑和 AI 生成在技能工作台（workbench/）里
 // - 共享市场：从用户配置的 GitHub / Raw URL 技能库按需拉取、审查源码并安装
 // - 设置：开关页面可拖动悬浮球、环境诊断、已授权站点管理
 import { PAGE_RULES, PageHub, defineAgent, type Driver, type PageConn } from '@kinka/mindwire/agent';
 import { ChatPanel } from '@kinka/mindwire/chat';
 import { AgentRuntime, models, store } from '@kinka/mindwire/runtime';
 import { AUDIT_SYSTEM_PROMPT, buildAuditPrompt, staticAuditSkill, type StaticAuditReport } from '../shared/audit.ts';
-import { exportBusinessSnippet, sanitizeSkillId, starterSkillCode } from '../shared/codegen.ts';
-import { sniffSkillMeta } from '../shared/generator.ts';
-import { defaultMatchForUrl, matchesAny, normalizeMatches } from '../shared/match.ts';
+import { exportBusinessSnippet, sanitizeSkillId } from '../shared/codegen.ts';
+import { matchesAny } from '../shared/match.ts';
 import { fetchRegistry, fetchSkillCode, resolveRegistryUrl } from '../shared/registry.ts';
-import { deleteSkill, loadSettings, loadSkills, loadSources, saveSettings, saveSources, upsertSkill } from '../shared/storage.ts';
-import type { ExtStatus, PageSnapshot, RegistrySkillItem, StoredSkill } from '../shared/types.ts';
-import { createSkillBuilderRun, type BuilderHost, type BuilderStep } from './builder-agent.ts';
+import { addVerified, deleteSkill, loadHistory, loadSettings, loadSkills, loadSources, loadVerified, saveSettings, saveSkillVersion, saveSources, upsertSkill } from '../shared/storage.ts';
+import { actionPrompt, pageScenes, sendsDirectly, type LiveSkill } from '../shared/tools.ts';
+import type { ExtStatus, RegistrySkillItem, StoredSkill } from '../shared/types.ts';
+import { tryAnalyze, validRecords } from '../shared/verify.ts';
+import { savedSettings, shareSettings } from './llm-settings.ts';
+import { countActions, loadedSkills, paintCardTools, toolGroups, type CardTools, type UseAction } from './tools-view.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -27,11 +29,6 @@ const profile = defineAgent({
   placeholder: '输入你想让智能体在当前页面做的事…',
 });
 
-const savedSettings = models.settingsStore({
-  key: 'mindwire.ext.llm.settings',
-  secrets: { apiKey: 'mindwire.ext.llm.key' },
-  defaults: { ...models.defaults },
-});
 let llmSettings = savedSettings.load();
 
 // ---------- PageHub + ChromeTabDriver（按标签页隔离 + 同 Tab 跨站防串台） ----------
@@ -62,10 +59,16 @@ async function sendToTab<T = Record<string, unknown>>(tabId: number, url: string
   }
 }
 
-function makeTabDriver(tabId: number, url: string): Driver {
+/** 本侧边栏发起的在途调用；调用结束时中止，还没点的审批卡随之作废 */
+const activeCalls = new Map<string, AbortController>();
+
+function makeTabDriver(tabId: number, origin: string): Driver {
+  // 连接在同站点跳转、刷新后沿用，地址每次取最新的
+  const currentUrl = () => currentStatus.tabId === tabId && currentStatus.origin === origin ? currentStatus.url : origin;
   return {
     protocol: 'mindwire-ext/1',
     async listTools(domain?: string) {
+      const url = currentUrl();
       let resp = await chrome.runtime.sendMessage({ type: 'mw-ext:all_list_tools', tabId, url, domain });
       if (!resp?.ok) {
         await chrome.runtime.sendMessage({ type: 'mw-ext:sync', tabId, url });
@@ -74,15 +77,36 @@ function makeTabDriver(tabId: number, url: string): Driver {
       if (!resp?.ok) throw new Error(resp?.error || '无法读取当前页面技能');
       return resp.result as Awaited<ReturnType<Driver['listTools']>>;
     },
-    async invoke(tool: string, args: Record<string, unknown>) {
-      const resp = await chrome.runtime.sendMessage({ type: 'mw-ext:all_invoke', tabId, url, tool, args, approved: false });
-      if (!resp?.ok) throw new Error(resp?.error || '页面技能调用失败');
-      return resp.result as Awaited<ReturnType<Driver['invoke']>>;
+    async invoke(tool: string, args: Record<string, unknown>, signal?: AbortSignal) {
+      signal?.throwIfAborted();
+      const callId = crypto.randomUUID();
+      const call = new AbortController();
+      activeCalls.set(callId, call);
+      const onAbort = () => {
+        call.abort();
+        void chrome.runtime.sendMessage({ type: 'mw-ext:all_cancel', tabId, callId }).catch(() => {});
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      try {
+        const resp = await chrome.runtime.sendMessage({ type: 'mw-ext:all_invoke', callId, tabId, url: currentUrl(), tool, args, approved: false });
+        if (!resp?.ok) throw new Error(resp?.error || '页面技能调用失败');
+        void recordUse(tool, args, (resp.result as { data?: unknown })?.data).catch((err) => console.warn('[MindWire Extension] record verified action failed:', err));
+        return resp.result as Awaited<ReturnType<Driver['invoke']>>;
+      } finally {
+        signal?.removeEventListener('abort', onAbort);
+        activeCalls.delete(callId);
+        call.abort();
+      }
     },
   };
 }
 
 async function refreshTabBridge(forceRebind = false) {
+  await rebindTab(forceRebind);
+  void refreshLiveTools();
+}
+
+async function rebindTab(forceRebind: boolean) {
   const resp = await chrome.runtime.sendMessage({ type: 'mw-ext:status', tabId: scopedTabId }).catch(() => null);
   if (!resp?.ok) return;
   currentStatus = resp.status as ExtStatus;
@@ -126,6 +150,12 @@ async function refreshTabBridge(forceRebind = false) {
   }
 
   navBanner.hidden = true;
+  // 同一标签页、同一站点：沿用原连接。断开重连的话，恰好在刷新后发消息的那一轮会拿不到工具
+  const attached = attachedKey ? hub.get(attachedKey) : undefined;
+  if (attached && currentStatus.siteGranted && attached.info.instance === `tab-${currentStatus.tabId}` && attached.origin === currentStatus.origin) {
+    attached.info = { ...attached.info, url: currentStatus.url };
+    return;
+  }
   detachCurrentPage();
   if (currentStatus.siteGranted && currentStatus.tabId !== undefined) {
     const bizId = sanitizeSkillId(host);
@@ -140,11 +170,154 @@ async function refreshTabBridge(forceRebind = false) {
       channel: 'iframe',
       origin: currentStatus.origin,
       window,
-      driver: makeTabDriver(currentStatus.tabId, currentStatus.url),
+      driver: makeTabDriver(currentStatus.tabId, currentStatus.origin),
     });
     attachedKey = conn.key;
   }
 }
+
+// ---------- 可用工具：页面里实际加载到的技能和动作 ----------
+
+let live: { state: 'idle' | 'loading' | 'ready'; skills: LiveSkill[] } = { state: 'idle', skills: [] };
+let liveSeq = 0;
+/** 用户手动展开 / 收起过的技能卡片；没动过的按是否匹配当前页决定 */
+const cardOpen = new Map<string, boolean>();
+
+async function refreshLiveTools() {
+  const seq = ++liveSeq;
+  const { tabId, url, siteGranted, userScriptsAvailable, activeSkills } = currentStatus;
+  if (tabId === undefined || !url || !siteGranted || !userScriptsAvailable) {
+    live = { state: 'idle', skills: [] };
+    paintLiveTools();
+    return;
+  }
+  if (live.state === 'idle') { live = { state: 'loading', skills: [] }; paintLiveTools(); }
+  // 页面刚打开时技能可能还没注入完，缺了就稍等再问
+  for (let attempt = 0; ; attempt++) {
+    const resp = await chrome.runtime.sendMessage({ type: 'mw-ext:all_describe', tabId, url }).catch(() => null);
+    if (seq !== liveSeq) return;
+    const skills = (resp?.ok ? resp.skills : []) as LiveSkill[];
+    const complete = activeSkills.every((a) => skills.some((s) => s.storedId === a.id));
+    if (complete || attempt >= 2) {
+      await markVerified(skills);
+      if (seq !== liveSeq) return;
+      live = { state: 'ready', skills };
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    if (seq !== liveSeq) return;
+  }
+  paintLiveTools();
+}
+
+/** 按验证记录给动作打上「已验证」 */
+async function markVerified(skills: LiveSkill[]) {
+  const [stored, verified] = await Promise.all([loadSkills(), loadVerified()]);
+  for (const skill of skills) {
+    const code = stored.find((s) => s.id === skill.storedId)?.code;
+    const valid = code ? validRecords(code, verified[skill.storedId] ?? {}) : {};
+    for (const action of skill.actions) action.verified = Object.hasOwn(valid, action.name);
+  }
+}
+
+/** 对话里真实调用成功，就记为验证过。读取动作连同参数一起记下，改代码时用同样的参数重跑。 */
+async function recordUse(tool: string, args: Record<string, unknown>, data: unknown) {
+  const result = data as { ok?: unknown; outcome?: unknown } | undefined;
+  if (result?.ok === false || (result?.outcome !== undefined && result.outcome !== 'committed')) return;
+  const live1 = live.skills.find((s) => s.id === tool && !s.error);
+  const skill = live1 && (await loadSkills()).find((s) => s.id === live1.storedId);
+  const name = String(args.action ?? '');
+  const actions = skill ? tryAnalyze(skill.code)?.actions ?? {} : {};
+  if (!skill || !Object.hasOwn(actions, name)) return;
+  const { fingerprint, sideEffect } = actions[name]!;
+  const params = args.params && typeof args.params === 'object' ? args.params as Record<string, unknown> : {};
+  const keepArgs = sideEffect === 'none' && JSON.stringify(params).length < 2_000;
+  await addVerified(skill.id, skill.code, { [name]: { fingerprint, ...(keepArgs ? { args: params } : {}), at: Date.now(), by: 'use' } });
+  await markVerified(live.skills);
+  paintLiveTools();
+}
+
+/** 把动作填进输入框，由用户补充后发送；已有草稿时接在后面。 */
+const useAction: UseAction = (skill, action) => {
+  const draft = document.querySelector<HTMLTextAreaElement>('#chat-root .mw-compose textarea')?.value.trimEnd() ?? '';
+  switchExtTab('chat');
+  ($('tools-box') as HTMLDetailsElement).open = false;
+  chat.compose(`${draft ? `${draft}\n` : ''}${actionPrompt(skill, action)}`);
+};
+
+function paintLiveTools() {
+  const loaded = loadedSkills(live.skills);
+  const failed = live.skills.length - loaded.length;
+  const missing = live.state === 'ready' ? currentStatus.activeSkills.filter((a) => !live.skills.some((s) => s.storedId === a.id)).length : 0;
+
+  // 会话还绑在别的站点时（attachedKey 为空），智能体用不到这些工具，不展示
+  const box = $('tools-box') as HTMLDetailsElement;
+  box.hidden = !attachedKey || (!live.skills.length && !currentStatus.activeSkills.length);
+  if (!box.hidden) {
+    $('tools-summary').textContent = live.state === 'ready'
+      ? [
+        `可用工具：${loaded.length} 个技能，${countActions(loaded)} 个动作`,
+        ...(failed ? [`${failed} 个加载失败`] : []),
+        ...(missing ? [`${missing} 个未加载`] : []),
+      ].join(' · ')
+      : '正在读取可用工具…';
+    const groups = toolGroups(live.skills, useAction);
+    if (missing) {
+      const hint = document.createElement('p');
+      hint.className = 'ext-load-err';
+      hint.textContent = '有技能已启用，但还没加载到当前页面。请到「页面技能」查看，或刷新页面。';
+      groups.push(hint);
+    }
+    $('tools-body').replaceChildren(...groups);
+  }
+
+  for (const card of document.querySelectorAll<HTMLElement>('[data-card-tools]')) paintCard(card);
+  paintScenes();
+}
+
+let paintedScenes = '';
+/** 使用场景：空对话时放在欢迎语下面，聊起来之后收成输入框上方的一排。 */
+function paintScenes(talking = runtime.messages.length > 0) {
+  const scenes = attachedKey && live.state === 'ready' ? pageScenes(live.skills) : [];
+  const names = loadedSkills(live.skills).map((s) => s.name).join('、');
+  const key = JSON.stringify([talking, names, scenes]);
+  if (key === paintedScenes) return;
+  paintedScenes = key;
+  chat.setScenes(talking ? scenes.map((s) => ({ ...s, send: sendsDirectly(s) })) : []);
+  chat.setEmpty(scenes.length ? {
+    text: `当前页面可以用「${names}」。点一个场景直接开始，或者用自己的话说想做什么：`,
+    examples: scenes.map((s) => ({ label: s.label, text: s.prompt, send: sendsDirectly(s) })),
+    hint: '涉及写入、提交的操作，执行前都会先请你确认。',
+  } : { text: profile.welcome });
+}
+
+function paintCard(box: HTMLElement) {
+  const id = box.dataset.cardTools!;
+  const matched = box.dataset.matched === '1';
+  paintCardTools(box, cardTools(id, box.dataset.enabled === '1', matched), {
+    open: cardOpen.get(id) ?? matched,
+    onToggle: (open) => { if (open !== (cardOpen.get(id) ?? matched)) cardOpen.set(id, open); },
+    onUse: useAction,
+    onReload: () => { if (currentStatus.tabId !== undefined) void chrome.tabs.reload(currentStatus.tabId); },
+  });
+}
+
+function cardTools(id: string, enabled: boolean, matched: boolean): CardTools {
+  if (!enabled) return { kind: 'note', text: '已停用，启用后显示可用动作' };
+  const skill = live.skills.find((s) => s.storedId === id);
+  if (skill?.error) return { kind: 'note', text: `加载失败：${skill.error}`, error: true };
+  if (skill) return { kind: 'loaded', skill };
+  if (!matched) return { kind: 'note', text: '打开匹配的页面后显示可用动作' };
+  if (!currentStatus.siteGranted) return { kind: 'note', text: '启用当前站点后显示可用动作' };
+  if (!currentStatus.userScriptsAvailable) return { kind: 'note', text: '需要先开启「允许用户脚本」' };
+  if (live.state !== 'ready') return { kind: 'note', text: '正在读取可用动作…' };
+  return { kind: 'note', text: '已启用，但没有加载到当前页面。刷新后仍然如此，请检查源码是否有语法错误。', error: true, reload: true };
+}
+
+$('tools-box').addEventListener('toggle', () => {
+  // 动作的可用性随页面状态变化，展开时取最新的
+  if (($('tools-box') as HTMLDetailsElement).open) void refreshLiveTools();
+});
 
 function detachCurrentPage() {
   if (attachedKey) {
@@ -154,12 +327,16 @@ function detachCurrentPage() {
 }
 
 // 接收来自 content/bridge.ts 的写操作审批请求，弹出 MindWire 原生审批卡
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+let skillsChangedTimer: ReturnType<typeof setTimeout> | undefined;
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg !== 'object') return false;
   if (msg.type === 'mw-ext:confirm-request') {
+    // 每个标签页的侧边栏都会收到，只处理自己发起的调用
+    const call = activeCalls.get(String(msg.callId));
+    if (!call) return false;
     (async () => {
       try {
-        const approved = await chat.confirmCard(msg.spec, msg.title || msg.url || '当前页面');
+        const approved = await chat.confirmCard(msg.spec, msg.title || msg.url || '当前页面', undefined, call.signal);
         sendResponse({ approved });
       } catch {
         sendResponse({ approved: false });
@@ -167,9 +344,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     })();
     return true;
   }
-  if (msg.type === 'mw-ext:skills-changed') {
-    void refreshTabBridge();
-    void renderSkillsList();
+  if (msg.type === 'mw-ext:skills-changed' && sender.tab?.id === (scopedTabId ?? currentStatus.tabId)) {
+    // 一次同步里每个技能、每个 frame 都会各报一次，合并成一次刷新
+    clearTimeout(skillsChangedTimer);
+    skillsChangedTimer = setTimeout(() => {
+      void refreshTabBridge();
+      void renderSkillsList();
+    }, 150);
   }
   return false;
 });
@@ -190,6 +371,10 @@ runtime.on((ev) => {
       host: new URL(currentStatus.origin).host,
     };
   }
+  if (ev.type === 'run_start') paintScenes(true);
+  if (ev.type === 'session') paintScenes(ev.session.messages.length > 0);
+  // 一轮操作后页面状态可能变了，动作的可用性跟着更新
+  if (ev.type === 'run_end') void refreshLiveTools();
 });
 
 $('btn-nav-switch').addEventListener('click', async () => {
@@ -212,7 +397,7 @@ chat = new ChatPanel({
   placeholder: profile.placeholder,
   settings: {
     get: () => llmSettings,
-    set: (s) => { llmSettings = s; savedSettings.store(s); renderOnboarding(); },
+    set: (s) => { llmSettings = s; savedSettings.store(s); void shareSettings(s); renderOnboarding(); },
     guideHint: 'API Key 仅保存在本浏览器，直接发往你配置的模型接口。配置好后既可用于对话，也可一键 AI 生成当前页面技能。',
   },
   historyNote: '会话仅存在本浏览器本地',
@@ -308,7 +493,7 @@ function renderOnboarding() {
       {
         text: 'AI 生成',
         primary: hasUserScripts && hasModel && hasSite,
-        onClick: () => { switchExtTab('skills'); $('ai-gen-box').hidden = false; },
+        onClick: () => { void openWorkbench({ create: 'generate' }); },
       },
       {
         text: '共享市场',
@@ -359,199 +544,29 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   }
 });
 
-// ---------- 页面技能管理 + 编辑器 + 导出 ----------
+// ---------- 页面技能管理 + 导出（编辑和生成在工作台里，见 workbench/） ----------
 
-let editingSkillId: string | null = null;
-let codeBeforeAiEdit: string | null = null;
-let activeBuilderAbort: (() => void) | null = null;
-
-function appendLog(box: HTMLElement, step: BuilderStep) {
-  box.hidden = false;
-  const line = document.createElement('div');
-  if (step.kind === 'tool_start') {
-    line.textContent = `⏳ ${step.summary}`;
-  } else if (step.kind === 'tool_end') {
-    line.className = step.ok ? 'ext-log-ok' : 'ext-log-err';
-    line.textContent = `${step.ok ? '✓' : '✗'} ${step.summary}`;
-  } else {
-    line.textContent = `• ${step.text}`;
-  }
-  box.append(line);
-  box.scrollTop = box.scrollHeight;
+/**
+ * 打开技能工作台（独立窗口，业务页面留在前台）。已经开着就让它切过去。
+ * 「不记住 Key」时 Key 只在本窗口的 sessionStorage，经 storage.session（只在内存、仅扩展页面可读）交给工作台。
+ */
+async function openWorkbench(target: { skill?: string; create?: 'blank' | 'generate' }) {
+  await shareSettings(llmSettings);
+  const tabId = scopedTabId ?? currentStatus.tabId;
+  const resp = await chrome.runtime.sendMessage({ type: 'mw-ext:workbench-open', tabId, ...target }).catch(() => null);
+  if (resp?.ok) return;
+  const query = new URLSearchParams({ ...(tabId !== undefined ? { tabId: String(tabId) } : {}), ...target });
+  await chrome.windows.create({ url: chrome.runtime.getURL(`workbench/index.html?${query}`), type: 'popup', width: 1320, height: 860 });
 }
 
-function makeBuilderHost(tabId: number, url: string): BuilderHost {
-  return {
-    async captureSnapshot() {
-      const resp = await chrome.runtime.sendMessage({ type: 'mw-ext:all_snapshot', tabId, url }) as { ok?: boolean; snapshot?: PageSnapshot; error?: string };
-      if (!resp?.ok || !resp.snapshot) throw new Error(resp?.error || '无法采集页面结构，请刷新页面后重试');
-      return resp.snapshot;
-    },
-    async queryDom(params) {
-      const resp = await chrome.runtime.sendMessage({ type: 'mw-ext:all_query_dom', tabId, url, ...params }) as { ok?: boolean; result?: unknown; error?: string };
-      if (!resp?.ok) throw new Error(resp?.error || 'DOM 查询失败');
-      return resp.result;
-    },
-    async testSkill(params) {
-      const resp = await chrome.runtime.sendMessage({ type: 'mw-ext:test_skill', tabId, ...params });
-      if (!resp?.ok) throw new Error(resp?.error || '技能试跑失败');
-      return resp;
-    },
-  };
-}
+$('btn-ai-gen').addEventListener('click', () => { void openWorkbench({ create: 'generate' }); });
+$('btn-new-skill').addEventListener('click', () => { void openWorkbench({ create: 'blank' }); });
 
-function openEditor(skill?: StoredSkill) {
-  editingSkillId = skill?.id ?? null;
-  codeBeforeAiEdit = null;
-  ($('ed-ai-input') as HTMLInputElement).value = '';
-  $('btn-ed-ai-undo').hidden = true;
-  $('ed-ai-log').hidden = true;
-  $('ed-ai-log').replaceChildren();
-  $('editor-title').textContent = skill ? `编辑技能：${skill.name}` : '新建页面技能';
-  ($('ed-id') as HTMLInputElement).value = skill?.id ?? '';
-  ($('ed-name') as HTMLInputElement).value = skill?.name ?? '';
-  ($('ed-desc') as HTMLInputElement).value = skill?.description ?? '';
-  const defaultMatch = currentStatus.url ? (defaultMatchForUrl(currentStatus.url) ?? '') : '';
-  ($('ed-matches') as HTMLTextAreaElement).value = (skill?.matches ?? (defaultMatch ? [defaultMatch] : [])).join('\n');
-  ($('ed-world') as HTMLSelectElement).value = skill?.world ?? 'USER_SCRIPT';
-  ($('ed-code') as HTMLTextAreaElement).value = skill?.code ?? starterSkillCode(
-    currentStatus.origin ? sanitizeSkillId(new URL(currentStatus.origin).hostname) : 'page-helper',
-    currentStatus.origin ? `${new URL(currentStatus.origin).hostname} 助手` : '当前页面助手',
-  );
-  $('ed-msg').textContent = '';
-  $('skill-editor').hidden = false;
-  $('export-box').hidden = true;
-}
-
-$('btn-new-skill').addEventListener('click', () => openEditor());
-$('btn-editor-close').addEventListener('click', () => { $('skill-editor').hidden = true; });
-
-async function runAiRefine() {
-  const inputEl = $('ed-ai-input') as HTMLInputElement;
-  const codeEl = $('ed-code') as HTMLTextAreaElement;
-  const runBtn = $('btn-ed-ai-run') as HTMLButtonElement;
-  const stopBtn = $('btn-ed-ai-stop');
-  const undoBtn = $('btn-ed-ai-undo');
-  const logBox = $('ed-ai-log');
-  const msgEl = $('ed-msg');
-
-  const instruction = inputEl.value.trim();
-  const currentCode = codeEl.value.trim();
-  if (!instruction) { msgEl.textContent = '请先输入你想让智能体修改什么'; return; }
-  if (!currentCode) { msgEl.textContent = '当前源码为空，请先新建或生成技能'; return; }
-
-  const problems = models.problems(llmSettings);
-  if (problems.length) {
-    msgEl.textContent = `请先在「对话」右上角配置模型（${problems[0]}）`;
-    return;
-  }
-  if (!currentStatus.tabId || !currentStatus.url || !currentStatus.origin) {
-    msgEl.textContent = '当前标签页不是可操作的网页';
-    return;
-  }
-  if (!currentStatus.siteGranted) {
-    const granted = await chrome.permissions.request({ origins: [`${currentStatus.origin}/*`] });
-    if (!granted) { msgEl.textContent = '需要授权当前站点才能查 DOM 与试跑验证'; return; }
-    await chrome.runtime.sendMessage({ type: 'mw-ext:sync', tabId: currentStatus.tabId, url: currentStatus.url });
-    await refreshTabBridge();
-  }
-
-  runBtn.disabled = true;
-  stopBtn.hidden = false;
-  logBox.replaceChildren();
-  logBox.hidden = false;
-  msgEl.textContent = '技能构建智能体运行中…';
-
-  const run = createSkillBuilderRun({
-    mode: 'refine',
-    settings: llmSettings,
-    host: makeBuilderHost(currentStatus.tabId, currentStatus.url),
-    currentCode,
-    instruction,
-    onStep: (step) => appendLog(logBox, step),
-  });
-  activeBuilderAbort = run.abort;
-
-  try {
-    const result = await run.promise;
-    codeBeforeAiEdit = currentCode;
-    codeEl.value = result.code;
-    const meta = sniffSkillMeta(result.code, currentStatus.url);
-    if (!($('ed-name') as HTMLInputElement).value.trim() && meta.name) ($('ed-name') as HTMLInputElement).value = meta.name;
-    if (meta.description) ($('ed-desc') as HTMLInputElement).value = meta.description;
-    inputEl.value = '';
-    undoBtn.hidden = false;
-    msgEl.textContent = `${result.summary}（检查后点击「保存并注入」即可生效）`;
-  } catch (err) {
-    msgEl.textContent = `智能体修改失败：${(err as Error).message}`;
-  } finally {
-    activeBuilderAbort = null;
-    runBtn.disabled = false;
-    stopBtn.hidden = true;
-  }
-}
-
-$('btn-ed-ai-run').addEventListener('click', () => { void runAiRefine(); });
-$('btn-ed-ai-stop').addEventListener('click', () => { activeBuilderAbort?.(); });
-$('ed-ai-input').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); void runAiRefine(); }
-});
-$('btn-ed-ai-undo').addEventListener('click', () => {
-  if (codeBeforeAiEdit === null) return;
-  ($('ed-code') as HTMLTextAreaElement).value = codeBeforeAiEdit;
-  codeBeforeAiEdit = null;
-  $('btn-ed-ai-undo').hidden = true;
-  $('ed-msg').textContent = '已撤销上次 AI 修改。';
-});
-
-$('btn-ed-save').addEventListener('click', async () => {
-  const code = ($('ed-code') as HTMLTextAreaElement).value.trim();
-  const sniffed = sniffSkillMeta(code, currentStatus.url);
-  const id = sanitizeSkillId(($('ed-id') as HTMLInputElement).value || editingSkillId || sniffed.id);
-  const name = ($('ed-name') as HTMLInputElement).value.trim() || sniffed.name || id;
-  const description = ($('ed-desc') as HTMLInputElement).value.trim() || sniffed.description;
-  const matches = normalizeMatches(($('ed-matches') as HTMLTextAreaElement).value.split(/\r?\n/));
-  const world = ($('ed-world') as HTMLSelectElement).value === 'MAIN' ? 'MAIN' : 'USER_SCRIPT';
-
-  if (!code) { $('ed-msg').textContent = '请填写技能源码'; return; }
-  if (!matches.length) { $('ed-msg').textContent = '请至少填写一条合法的 Match Pattern（如 https://example.com/*）'; return; }
-
-  const existing = (await loadSkills()).find((s) => s.id === id);
-  const next: StoredSkill = {
-    id,
-    name,
-    description,
-    matches,
-    code,
-    enabled: existing ? existing.enabled : true,
-    world,
-    version: existing?.version ?? '0.1.0',
-    origin: existing?.origin ?? { kind: 'local' },
-    updatedAt: Date.now(),
-  };
-
-  await upsertSkill(next);
-  const syncRes = await chrome.runtime.sendMessage({
-    type: 'mw-ext:sync',
-    tabId: currentStatus.tabId,
-    url: currentStatus.url,
-  });
-
-  $('ed-msg').textContent = syncRes?.liveInjected
-    ? '已保存并实时注入当前页面'
-    : '已保存（刷新目标页面即可生效）';
-  editingSkillId = id;
-  ($('ed-id') as HTMLInputElement).value = id;
-  await refreshTabBridge();
-  await renderSkillsList();
-});
-
-$('btn-ed-export').addEventListener('click', () => {
-  const code = ($('ed-code') as HTMLTextAreaElement).value.trim();
-  const id = sanitizeSkillId(($('ed-id') as HTMLInputElement).value || 'my-page');
-  const name = ($('ed-name') as HTMLInputElement).value.trim() || id;
-  ($('export-code') as HTMLTextAreaElement).value = exportBusinessSnippet({ id, name, code });
-  $('export-box').hidden = false;
+// 工作台里保存、试跑后，这边跟着更新
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local') return;
+  if (changes['mw.ext.skills']) { void refreshTabBridge(); void renderSkillsList(); }
+  else if (changes['mw.ext.verified']) void markVerified(live.skills).then(paintLiveTools);
 });
 
 $('btn-export-copy').addEventListener('click', async () => {
@@ -610,11 +625,17 @@ async function renderSkillsList() {
     meta.className = 'ext-item-meta';
     meta.textContent = `${skill.id} · v${skill.version} · ${skill.world} · ${skill.matches.join(', ')}`;
 
+    const tools = document.createElement('div');
+    tools.dataset.cardTools = skill.id;
+    tools.dataset.enabled = skill.enabled ? '1' : '0';
+    tools.dataset.matched = matched ? '1' : '0';
+    paintCard(tools);
+
     const actions = document.createElement('div');
     actions.className = 'ext-row';
     const editBtn = document.createElement('button');
-    editBtn.type = 'button'; editBtn.className = 'ext-btn'; editBtn.textContent = '编辑';
-    editBtn.addEventListener('click', () => openEditor(skill));
+    editBtn.type = 'button'; editBtn.className = 'ext-btn'; editBtn.textContent = '在工作台编辑';
+    editBtn.addEventListener('click', () => { void openWorkbench({ skill: skill.id }); });
 
     const expBtn = document.createElement('button');
     expBtn.type = 'button'; expBtn.className = 'ext-btn'; expBtn.textContent = '导出上线代码';
@@ -633,86 +654,10 @@ async function renderSkillsList() {
     });
 
     actions.append(editBtn, expBtn, delBtn);
-    card.append(head, desc, meta, actions);
+    card.append(head, desc, meta, tools, actions);
     return card;
   }));
 }
-
-// ---------- AI 自动生成页面技能 ----------
-
-$('btn-ai-gen').addEventListener('click', () => {
-  $('ai-gen-box').hidden = !$('ai-gen-box').hidden;
-  $('ai-gen-status').textContent = '';
-  $('ai-gen-log').hidden = true;
-  $('ai-gen-log').replaceChildren();
-});
-$('btn-ai-cancel').addEventListener('click', () => { activeBuilderAbort?.(); $('ai-gen-box').hidden = true; });
-$('btn-ai-stop').addEventListener('click', () => { activeBuilderAbort?.(); });
-
-$('btn-ai-run').addEventListener('click', async () => {
-  const statusEl = $('ai-gen-status');
-  const runBtn = $('btn-ai-run') as HTMLButtonElement;
-  const stopBtn = $('btn-ai-stop');
-  const logBox = $('ai-gen-log');
-
-  const problems = models.problems(llmSettings);
-  if (problems.length) {
-    statusEl.textContent = `请先在「对话」右上角配置模型（${problems[0]}）`;
-    return;
-  }
-  if (!currentStatus.tabId || !currentStatus.url || !currentStatus.origin) {
-    statusEl.textContent = '当前标签页不是可分析的网页';
-    return;
-  }
-  if (!currentStatus.siteGranted) {
-    const granted = await chrome.permissions.request({ origins: [`${currentStatus.origin}/*`] });
-    if (!granted) { statusEl.textContent = '需要授权当前站点才能采集页面结构'; return; }
-    await chrome.runtime.sendMessage({ type: 'mw-ext:sync', tabId: currentStatus.tabId, url: currentStatus.url });
-    await refreshTabBridge();
-  }
-
-  runBtn.disabled = true;
-  stopBtn.hidden = false;
-  logBox.replaceChildren();
-  logBox.hidden = false;
-  statusEl.textContent = '技能构建智能体运行中…';
-
-  const userHint = ($('ai-gen-hint') as HTMLInputElement).value;
-  const run = createSkillBuilderRun({
-    mode: 'generate',
-    settings: llmSettings,
-    host: makeBuilderHost(currentStatus.tabId, currentStatus.url),
-    instruction: userHint,
-    onStep: (step) => appendLog(logBox, step),
-  });
-  activeBuilderAbort = run.abort;
-
-  try {
-    const result = await run.promise;
-    const meta = sniffSkillMeta(result.code, currentStatus.url);
-    const match = defaultMatchForUrl(currentStatus.url) ?? '';
-    openEditor({
-      id: meta.id,
-      name: meta.name,
-      description: meta.description,
-      matches: match ? [match] : [],
-      code: result.code,
-      enabled: true,
-      world: 'USER_SCRIPT',
-      version: '0.1.0',
-      origin: { kind: 'generated', generatedFrom: currentStatus.url },
-      updatedAt: Date.now(),
-    });
-    $('ai-gen-box').hidden = true;
-    $('ed-msg').textContent = `${result.summary}（检查无误后点击「保存并注入」即可体验）`;
-  } catch (err) {
-    statusEl.textContent = `生成失败：${(err as Error).message}`;
-  } finally {
-    activeBuilderAbort = null;
-    runBtn.disabled = false;
-    stopBtn.hidden = true;
-  }
-});
 
 // ---------- 共享技能市场（GitHub / Raw URL） ----------
 
@@ -968,11 +913,11 @@ $('btn-review-install').addEventListener('click', async () => {
     origin: { kind: 'registry', sourceId, repo, entry: item.entry, version: item.version },
     updatedAt: Date.now(),
   };
-  await upsertSkill(skill);
+  await saveSkillVersion(skill, `从共享市场安装 v${item.version}`);
   await chrome.runtime.sendMessage({ type: 'mw-ext:sync', tabId: currentStatus.tabId, url: currentStatus.url });
   pendingInstall = null;
   $('market-review').hidden = true;
-  $('market-status').textContent = `已安装并启用技能「${skill.name}」。`;
+  $('market-status').textContent = `已安装并启用技能「${skill.name}」。打开匹配的页面，到「对话」里点一个场景就能用。`;
   await refreshTabBridge();
   await renderSkillsList();
 });

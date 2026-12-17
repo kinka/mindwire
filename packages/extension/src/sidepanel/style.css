@@ -70,6 +70,29 @@ html, body, #app { height: 100%; margin: 0; padding: 0; background: var(--bg); c
 .ext-onboard-step.done { color: var(--muted); }
 .ext-onboard-step .ext-btn { padding: 3px 8px; font-size: 11px; }
 
+/* 可用工具：对话页顶部的折叠清单 + 技能卡片里的动作列表 */
+.ext-tools { flex: none; border-bottom: 1px solid var(--line); background: var(--soft); font-size: 12px; }
+.ext-tools > summary, .ext-card-tools > summary { cursor: pointer; font-weight: 600; user-select: none; }
+.ext-tools > summary { padding: 6px 12px; }
+.ext-tools > summary:hover, .ext-card-tools > summary:hover { color: var(--accent-ink); }
+.ext-tools-body { color-scheme: light dark; max-height: 42vh; overflow: auto; padding: 2px 12px 10px; display: grid; gap: 10px; }
+.ext-tool-group { display: grid; gap: 4px; min-width: 0; }
+.ext-card-tools { font-size: 12px; }
+.ext-acts { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
+.ext-act { width: 100%; display: grid; gap: 2px; text-align: left; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 6px; padding: 6px 8px; font: inherit; cursor: pointer; }
+.ext-act:hover:not(:disabled) { border-color: var(--accent); }
+.ext-act:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ext-act:disabled { cursor: not-allowed; }
+.ext-act:disabled .ext-act-head, .ext-act:disabled .ext-act-desc { opacity: .55; }
+.ext-act-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.ext-act-head code { font: 600 11.5px var(--mono); overflow-wrap: anywhere; }
+.ext-act-desc { color: var(--muted); font-size: 11.5px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ext-act-params { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.ext-act-blocked, .ext-load-err { color: var(--danger); font-size: 11.5px; margin: 0; overflow-wrap: anywhere; }
+.ext-effect { flex: none; font-size: 10.5px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.ext-effect.write { background: var(--warn-bg); border-color: var(--warn-line); color: var(--fg); }
+.ext-btn-small { padding: 2px 8px; font-size: 11px; }
+
 .ext-toolbar { display: flex; gap: 8px; flex-wrap: wrap; }
 .ext-card { border: 1px solid var(--line); background: var(--soft); border-radius: 8px; padding: 10px 12px; display: grid; gap: 8px; }
 .ext-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -98,8 +121,10 @@ html, body, #app { height: 100%; margin: 0; padding: 0; background: var(--bg); c
 .ext-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .ext-diag { display: grid; gap: 4px; font: 12px var(--mono); }
 .ext-log { border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 6px 8px; max-height: 130px; overflow: auto; font: 11px/1.55 var(--mono); color: var(--muted); display: grid; gap: 2px; }
+.ext-verified { font-size: 10px; color: var(--accent-ink); }
 .ext-log-ok { color: var(--accent-ink); }
 .ext-log-err { color: var(--danger); }
+.ext-log-live { color: var(--fg); opacity: .78; }
 .ext-audit { border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 8px 10px; font-size: 12px; display: grid; gap: 4px; }
 .ext-audit.low { border-color: var(--accent); background: var(--accent-soft); }
 .ext-audit.medium { border-color: var(--warn-line); background: var(--warn-bg); }

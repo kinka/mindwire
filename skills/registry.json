@@ -9,7 +9,7 @@
       "matches": [
         "https://news.ycombinator.com/*"
       ],
-      "version": "1.0.0",
+      "version": "1.1.0",
       "entry": "hn-newest/skill.js",
       "world": "USER_SCRIPT",
       "author": "kinka",

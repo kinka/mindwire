@@ -24,7 +24,8 @@ import { rich } from './rich.ts';
 import { SettingsUI, type SettingsUIOptions } from './settings.ts';
 import { injectStyle } from './style.ts';
 
-export type Example = { label: string; text: string };
+/** send：点了直接发送；否则填进输入框 */
+export type Example = { label: string; text: string; send?: boolean };
 
 export type ChatPanelOptions<S extends Settings> = {
   runtime: AgentRuntime<S>;
@@ -272,7 +273,9 @@ export class ChatPanel<S extends Settings = Settings> {
 
   /** 填入输入框；send 为真且空闲时直接发送。 */
   compose(text: string, send = false) {
-    this.input.value = text; this.input.focus(); this.input.setSelectionRange(text.length, text.length);
+    this.input.value = text; this.input.focus();
+    const blank = /【[^】]*】/.exec(text); // 有【待填内容】就选中它，直接输入即可替换
+    this.input.setSelectionRange(blank?.index ?? text.length, blank ? blank.index + blank[0].length : text.length);
     if (send && !this.runtime.busy) void this.send(text).then((ok) => { if (ok && this.input.value === text) this.input.value = ''; });
   }
 
@@ -303,12 +306,20 @@ export class ChatPanel<S extends Settings = Settings> {
   setScenes(scenes: Scene[]) {
     this.scenes$.replaceChildren(...scenes.map((scene) => {
       const button = h('button', { type: 'button', class: 'mw-chip', textContent: scene.label, title: scene.title ?? scene.prompt });
-      button.onclick = () => {
-        if (!scene.send) { this.compose(scene.prompt); return; }
-        if (!this.guard()) void this.send(scene.prompt);
-      };
+      button.onclick = () => this.pick(scene.prompt, scene.send);
       return button;
     }));
+  }
+
+  private pick(text: string, send = false) {
+    if (!send) { this.compose(text); return; }
+    if (!this.guard()) void this.send(text);
+  }
+
+  /** 换空对话时的说明和示例（例如页面换了、技能变了）；正显示着空态就立刻重画。 */
+  setEmpty(empty: { text?: string; examples?: Example[]; hint?: string }) {
+    this.o.empty = empty.text; this.o.examples = empty.examples; this.o.examplesHint = empty.hint;
+    this.log.querySelector('.mw-empty')?.replaceWith(this.emptyState());
   }
 
   /** 正在运行、整理或载入：提示一句并返回 true。 */
@@ -356,8 +367,11 @@ export class ChatPanel<S extends Settings = Settings> {
     } catch (e) { this.setSync(t(`读取历史对话失败：${(e as Error).message}`, `Could not read history: ${(e as Error).message}`), true); }
   }
 
-  /** 审批卡：页面写操作（PageHub 的 confirm），也用于 MCP 工具调用（verb 换成「请求调用」）。 */
-  confirmCard(spec: ConfirmSpec, from: string, verb = t('请求写操作', 'wants to write')): Promise<boolean> {
+  /**
+   * 审批卡：页面写操作（PageHub 的 confirm），也用于 MCP 工具调用（verb 换成「请求调用」）。
+   * signal 中止表示这次调用已经结束（超时、停止、页面刷新）：卡片作废，不能再点。
+   */
+  confirmCard(spec: ConfirmSpec, from: string, verb = t('请求写操作', 'wants to write'), signal?: AbortSignal): Promise<boolean> {
     return new Promise((resolve) => {
       const yes = h('button', { type: 'button', class: 'mw-btn mw-primary mw-small', textContent: spec.confirmText || t('确认执行', 'Approve') });
       const no = h('button', { type: 'button', class: 'mw-btn mw-small', textContent: t('拒绝', 'Reject') });
@@ -366,11 +380,14 @@ export class ChatPanel<S extends Settings = Settings> {
         ...(spec.summary ? [h('p', { textContent: spec.summary })] : []),
         ...(spec.fields?.length ? [h('dl', {}, ...spec.fields.flatMap((f) => [h('dt', { textContent: f.label }), h('dd', { textContent: f.value })]))] : []),
         h('div', { class: 'mw-row' }, yes, no));
-      const done = (ok: boolean) => {
+      const done = (ok: boolean, label = ok ? t('已确认', 'Approved') : t('已拒绝', 'Rejected')) => {
+        signal?.removeEventListener('abort', expire);
         yes.disabled = no.disabled = true; card.classList.add(ok ? 'approved' : 'rejected');
-        card.append(h('small', { textContent: ok ? t('已确认', 'Approved') : t('已拒绝', 'Rejected') })); resolve(ok);
+        card.append(h('small', { textContent: label })); resolve(ok);
       };
+      const expire = () => done(false, t('已失效，操作未执行', 'Expired, not run'));
       yes.onclick = () => done(true); no.onclick = () => done(false);
+      if (signal?.aborted) expire(); else signal?.addEventListener('abort', expire, { once: true });
       this.append(card); this.scroll(true); yes.focus();
     });
   }
@@ -498,6 +515,7 @@ export class ChatPanel<S extends Settings = Settings> {
     }
     if (result.offers.length) this.showOffers(result.offers);
     if (result.failed) this.offerRetry();
+    else if (result.stalled && !result.error && !this.stopping) this.offerContinue();
     if (!this.history.hidden) void this.renderHistory();
     this.scroll();
   }
@@ -521,9 +539,9 @@ export class ChatPanel<S extends Settings = Settings> {
   private emptyState(lead = this.o.empty ?? t('告诉我你想做什么。对话会自动保存，下次打开可以接着做。', 'Tell me what you want to do. Conversations are saved automatically; pick up where you left off next time.')) {
     const box = h('div', { class: 'mw-empty' }, h('p', { textContent: lead }));
     if (this.o.examples?.length) {
-      box.append(h('div', { class: 'mw-examples' }, ...this.o.examples.map(({ label, text }) => {
+      box.append(h('div', { class: 'mw-examples' }, ...this.o.examples.map(({ label, text, send }) => {
         const button = h('button', { type: 'button', class: 'mw-chip', textContent: label, title: text });
-        button.onclick = () => this.compose(text);
+        button.onclick = () => this.pick(text, send);
         return button;
       })));
       if (this.o.examplesHint) box.append(h('p', { class: 'mw-hint', textContent: this.o.examplesHint }));
@@ -620,6 +638,19 @@ export class ChatPanel<S extends Settings = Settings> {
   private retire(selector: string) { this.log.querySelectorAll(selector).forEach((el) => el.remove()); }
 
   /** 模型请求失败：丢掉失败的回复，从上一条用户消息或工具结果接着跑；按错误给去登录、改回推荐地址、打开设置。 */
+  /** 模型中断、自动重发也没用：说清楚停在哪，给一个「继续」。 */
+  private offerContinue() {
+    const go = h('button', { type: 'button', class: 'mw-btn mw-small mw-primary', textContent: t('继续', 'Continue') });
+    go.onclick = () => {
+      if (this.guard() || !this.runtime.stalled) return;
+      this.wait(t('正在继续', 'Continuing'));
+      void this.runtime.retry().catch((e) => { this.wait(null); this.retire('.mw-retry'); this.notice((e as Error).message, true); });
+    };
+    this.append(h('div', { class: 'mw-retry' },
+      h('p', { class: 'mw-error', role: 'status', textContent: t('模型中断了：这次既没有回复，也没有真正发出操作，自动重发后还是这样。任务可能还没做完，可以点「继续」；经常出现的话，建议换一个工具调用更稳定的模型。', 'The model stalled: it neither replied nor made a tool call, even after an automatic retry. The task may be unfinished. Click Continue; if this keeps happening, try a model with more reliable tool calling.') }),
+      h('div', { class: 'mw-row' }, go)));
+  }
+
   private offerRetry() {
     const retry = () => {
       if (this.guard() || !this.runtime.failed) return;

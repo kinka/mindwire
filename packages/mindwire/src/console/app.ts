@@ -204,7 +204,7 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
   });
   runtime.on((event) => {
     if (event.type === 'run_start') setState('busy');
-    else if (event.type === 'run_end') setState(event.error || event.failed ? 'idle' : 'done');
+    else if (event.type === 'run_end') setState(event.error || event.failed || event.stalled ? 'idle' : 'done');
   });
 
   let blocked = false;

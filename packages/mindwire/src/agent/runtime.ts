@@ -4,6 +4,7 @@
 // - 连续两次输出超限就停（LengthGuard）；运行中发来的消息作为补充插进下一步（steer），没来得及处理的交还给界面；
 // - 每条消息结束就落盘（面板模式下业务页一跳转，智能体 iframe 随时可能被卸载）；打开会话时补齐被打断的工具调用；
 // - 模型请求失败可以重试；上下文太长可以整理成摘要，另存为新会话。
+import { dropStalled, isStalled, recoverStalled } from './stall.ts';
 import { Agent, type AgentEvent, type AgentMessage, type AgentTool, type StreamFn } from '@earendil-works/pi-agent-core';
 import { summaryTranscript, titleOf } from './context.ts';
 import type { PageHub } from './hub.ts';
@@ -61,6 +62,8 @@ export type RunResult = {
   lengthStopped: boolean;
   /** 最后一次模型请求失败，可以 retry() */
   failed: boolean;
+  /** 模型中断：没有正文也没发出调用，自动重发后仍然如此，可以 retry() */
+  stalled: boolean;
 };
 
 export type RuntimeEvent =
@@ -129,6 +132,8 @@ export class AgentRuntime<S extends models.Settings = models.Settings> {
   get messages() { return this.agent.state.messages; }
   /** 最后一次模型请求失败，可以重试 */
   get failed() { return failedLast(this.agent.state.messages); }
+  /** 最后一次回复是空的（见 stall.ts），可以重试。给过下一步按钮的不算 */
+  get stalled() { return isStalled(this.agent.state.messages.at(-1)) && !this.offers().length; }
 
   subscribe(listener: (event: AgentEvent) => void) { return this.agent.subscribe(listener); }
   /** 运行时自己的事件：运行开始/结束、保存、分叉、换会话、整理进度。 */
@@ -176,9 +181,10 @@ export class AgentRuntime<S extends models.Settings = models.Settings> {
   /** 从停下的地方接着跑（被打断、补齐了工具结果之后）。 */
   async continue() { await this.run(); }
 
-  /** 丢掉失败的那次回复（连同已流出的部分），从上一条用户消息或工具结果接着跑。 */
+  /** 丢掉失败或中断的那次回复（连同已流出的部分），从上一条用户消息或工具结果接着跑。 */
   async retry() {
-    if (this.busy || !this.failed) return;
+    if (this.busy || !(this.failed || this.stalled)) return;
+    dropStalled(this.agent);
     while (failedLast(this.agent.state.messages)) this.agent.state.messages = this.agent.state.messages.slice(0, -1);
     const last = this.agent.state.messages.at(-1) as any;
     if (!last || last.role === 'assistant') throw new Error(t('没有可以接着重试的消息，请重新发送。', 'Nothing to retry; send your message again.'));
@@ -206,6 +212,7 @@ export class AgentRuntime<S extends models.Settings = models.Settings> {
     try {
       await this.prepare();
       if (message) await this.agent.prompt(this.withPageContext(message)); else await this.agent.continue();
+      await recoverStalled(this.agent, () => !this.stalled);
     } catch (e) {
       error = e instanceof Error ? e : new Error(String(e));
     } finally {
@@ -215,7 +222,7 @@ export class AgentRuntime<S extends models.Settings = models.Settings> {
     const unprocessed = [...this.queued];
     this.queued.clear();
     this.persist();
-    const result: RunResult = { error, offers: this.offered, unprocessed, lengthStopped: this.lengthGuard.stopped, failed: this.failed };
+    const result: RunResult = { error, offers: this.offered, unprocessed, lengthStopped: this.lengthGuard.stopped, failed: this.failed, stalled: this.stalled };
     this.emit({ type: 'run_end', ...result });
     return result;
   }

@@ -356,4 +356,42 @@ describe('AgentRuntime', () => {
     expect(store.currentId()).toBeNull();
     expect(runtime.session.id).toMatch(/^s\d+$/);
   });
+
+  // 工具调用不稳的模型：把调用写成文字，实际没发出去
+  const written = { text: '<toolcall>{"name":"look","params":{}}</toolcall>' };
+  const look = (id: string) => ({ calls: [{ id, name: 'look', arguments: {} }] });
+  const withLook = () => {
+    let runs = 0;
+    const tool: any = { name: 'look', label: 'look', description: 'd', parameters: { type: 'object', properties: {} }, execute: async () => { runs++; return { content: [{ type: 'text', text: 'seen' }], details: {} }; } };
+    return { extra: { tools: () => [tool] }, runs: () => runs };
+  };
+
+  test('a stalled reply is dropped and asked again; the nudge stays out of the session', async () => {
+    const { extra, runs } = withLook();
+    const { runtime, requests } = setup([look('a'), {}, look('b'), written, { text: '做完了' }], undefined, extra);
+    const result = await runtime.run({ role: 'user', content: 'x', timestamp: 0 } as AgentMessage);
+    expect(result).toMatchObject({ stalled: false, failed: false });
+    expect(runs()).toBe(2);
+    expect(requests.map((r) => JSON.stringify(r.messages).includes('<retry-context>'))).toEqual([false, false, true, false, true]);
+    expect(JSON.stringify(runtime.messages)).not.toMatch(/retry-context|toolcall>/);
+    expect(runtime.messages.map((m: any) => m.role)).toEqual(['user', 'assistant', 'toolResult', 'assistant', 'toolResult', 'assistant']);
+  });
+
+  test('stalling twice in a row stops and reports it; retry picks up from there', async () => {
+    const { extra, runs } = withLook();
+    const { runtime, requests } = setup([look('a'), {}, {}, { text: '好了' }], undefined, extra);
+    const result = await runtime.run({ role: 'user', content: 'x', timestamp: 0 } as AgentMessage);
+    expect(result.stalled).toBe(true);
+    expect(requests).toHaveLength(3);
+    await runtime.retry();
+    expect(runtime.stalled).toBe(false);
+    expect(runs()).toBe(1);
+  });
+
+  test('an empty reply after offering next steps is a normal ending', async () => {
+    const { runtime, requests } = setup([{ calls: [{ id: 'o', name: 'offer_next', arguments: { options: [{ label: 'a', message: 'b' }] } }] }, {}]);
+    const result = await runtime.run({ role: 'user', content: 'x', timestamp: 0 } as AgentMessage);
+    expect(result).toMatchObject({ stalled: false, offers: [{ label: 'a', message: 'b' }] });
+    expect(requests.length).toBeLessThanOrEqual(2);
+  });
 });

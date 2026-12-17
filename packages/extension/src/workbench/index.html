@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MindWire 技能工作台</title>
+  <link rel="stylesheet" href="../sidepanel/style.css">
+  <link rel="stylesheet" href="workbench.css">
+</head>
+<body>
+  <div id="wb">
+    <header class="wb-top">
+      <span class="ext-dot" id="target-dot"></span>
+      <span class="ext-host" id="target-host">正在连接页面…</span>
+      <button type="button" id="btn-focus" class="ext-btn ext-btn-small" title="切到正在操作的业务页面">查看页面</button>
+      <button type="button" id="btn-grant" class="ext-btn ext-btn-primary ext-btn-small" hidden>启用当前站点</button>
+      <span id="target-note" class="ext-load-err"></span>
+    </header>
+
+    <aside class="wb-side" aria-label="技能">
+      <div class="wb-side-actions">
+        <button type="button" id="btn-generate" class="ext-btn ext-btn-primary">AI 生成技能</button>
+        <button type="button" id="btn-blank" class="ext-btn">空白新建</button>
+      </div>
+      <div id="skills" class="wb-skills"></div>
+    </aside>
+
+    <main class="wb-main">
+      <div class="wb-bar">
+        <strong id="doc-title"></strong>
+        <span id="doc-state" class="ext-muted"></span>
+        <span class="wb-gap"></span>
+        <span id="diff-nav" class="ext-row" hidden>
+          <span id="diff-count" class="ext-muted"></span>
+          <button type="button" id="btn-prev" class="ext-btn ext-btn-small" title="上一处改动">↑</button>
+          <button type="button" id="btn-next" class="ext-btn ext-btn-small" title="下一处改动">↓</button>
+        </span>
+        <button type="button" id="btn-diff" class="ext-btn" aria-pressed="false">对比改动</button>
+        <select id="history" aria-label="历史版本" hidden></select>
+        <button type="button" id="btn-export" class="ext-btn" title="复制可放进业务页面上线的接入代码">导出代码</button>
+        <button type="button" id="btn-save" class="ext-btn ext-btn-primary">保存并注入</button>
+      </div>
+      <div id="editor"></div>
+      <section class="wb-ai" aria-label="AI 修改">
+        <div id="ai-log" class="ext-log" hidden></div>
+        <p id="message" role="status" hidden></p>
+        <div class="wb-ai-row">
+          <textarea id="ai-input" rows="2"></textarea>
+          <div class="wb-ai-buttons">
+            <button type="button" id="btn-run" class="ext-btn ext-btn-primary"></button>
+            <button type="button" id="btn-stop" class="ext-btn ext-btn-danger" hidden>停止</button>
+            <button type="button" id="btn-undo" class="ext-btn" hidden>撤销上一步</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <aside class="wb-right" aria-label="动作">
+      <div class="wb-right-head">
+        <strong id="actions-title">动作</strong>
+        <span id="live-state" class="ext-muted"></span>
+      </div>
+      <p id="actions-error" class="ext-load-err" hidden></p>
+      <div id="actions" class="wb-actions"></div>
+      <section class="wb-scenes" aria-label="使用场景">
+        <div class="wb-right-head">
+          <strong>使用场景</strong>
+          <button type="button" id="btn-scenes" class="ext-btn ext-btn-small">AI 补充场景</button>
+        </div>
+        <div id="scenes"></div>
+      </section>
+      <details id="meta" class="wb-meta">
+        <summary>技能信息与匹配网址</summary>
+        <label class="ext-field"><span>技能 ID</span><input type="text" id="f-id" spellcheck="false"></label>
+        <label class="ext-field"><span>名称</span><input type="text" id="f-name"></label>
+        <label class="ext-field"><span>简介</span><textarea id="f-description" rows="2"></textarea></label>
+        <label class="ext-field"><span>匹配网址（每行一条）</span><textarea id="f-matches" rows="2" spellcheck="false" placeholder="https://example.com/*"></textarea></label>
+        <label class="ext-field"><span>执行环境</span>
+          <select id="f-world">
+            <option value="USER_SCRIPT">USER_SCRIPT（隔离，推荐）</option>
+            <option value="MAIN">MAIN（可访问页面的 JS 变量）</option>
+          </select>
+        </label>
+      </details>
+    </aside>
+  </div>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

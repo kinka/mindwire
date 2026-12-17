@@ -30,7 +30,8 @@ export function wrapSkillForUserScript(skill: Pick<StoredSkill, 'id' | 'code'>):
     `      }`,
     `    }`,
     `  } catch (err) {`,
-    `    console.error('[MindWire Extension] Skill failed to load:', ${meta}.id, err);`,
+    `    if (typeof globalThis.__mwExtFail === 'function') globalThis.__mwExtFail(${meta}.id, (err && err.message) || String(err));`,
+    `    else console.error('[MindWire Extension] Skill failed to load:', ${meta}.id, err);`,
     `  }`,
     `})();`,
   ].join('\n');
@@ -77,6 +78,9 @@ export function starterSkillCode(id = 'page-helper', name = '当前页面助手'
   id: ${JSON.stringify(id)},
   name: ${JSON.stringify(name)},
   description: '读取当前页面主要信息并执行常用交互',
+  scenes: [
+    { label: '总结这个页面', prompt: '读取当前页面，用几句话告诉我这个页面是做什么的。' },
+  ],
   state() {
     return {
       title: document.title,

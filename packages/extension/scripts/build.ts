@@ -11,6 +11,7 @@ mkdirSync(join(DIST, 'background'), { recursive: true });
 mkdirSync(join(DIST, 'content'), { recursive: true });
 mkdirSync(join(DIST, 'sidepanel'), { recursive: true });
 mkdirSync(join(DIST, 'welcome'), { recursive: true });
+mkdirSync(join(DIST, 'workbench'), { recursive: true });
 
 async function bundle(entry: string, outdir: string, format: 'esm' | 'iife') {
   const res = await Bun.build({
@@ -18,6 +19,7 @@ async function bundle(entry: string, outdir: string, format: 'esm' | 'iife') {
     outdir: join(DIST, outdir),
     target: 'browser',
     format,
+    conditions: ['source'], // 直接打包 SDK 源码：不依赖 packages/mindwire/dist 是否存在、是否最新
     minify: false,
     sourcemap: 'none',
   });
@@ -32,13 +34,18 @@ async function bundle(entry: string, outdir: string, format: 'esm' | 'iife') {
 await bundle('src/background/service-worker.ts', 'background', 'esm');
 await bundle('src/content/bridge.ts', 'content', 'iife');
 await bundle('src/content/runner-prelude.ts', 'content', 'iife');
+// Chrome 在同一 frame 里对同一个脚本文件只注入一次：两个执行环境共用一个文件时，有一边会拿不到，所以 MAIN 用单独的副本
+copyFileSync(join(DIST, 'content/runner-prelude.js'), join(DIST, 'content/runner-prelude-main.js'));
 await bundle('src/sidepanel/main.ts', 'sidepanel', 'esm');
+await bundle('src/workbench/main.ts', 'workbench', 'esm');
 await bundle('src/welcome/welcome.ts', 'welcome', 'esm');
 
 // 2. 复制静态文件
 copyFileSync(join(ROOT, 'manifest.json'), join(DIST, 'manifest.json'));
 copyFileSync(join(ROOT, 'src/sidepanel/index.html'), join(DIST, 'sidepanel/index.html'));
 copyFileSync(join(ROOT, 'src/sidepanel/style.css'), join(DIST, 'sidepanel/style.css'));
+copyFileSync(join(ROOT, 'src/workbench/index.html'), join(DIST, 'workbench/index.html'));
+copyFileSync(join(ROOT, 'src/workbench/workbench.css'), join(DIST, 'workbench/workbench.css'));
 copyFileSync(join(ROOT, 'src/welcome/index.html'), join(DIST, 'welcome/index.html'));
 copyFileSync(join(ROOT, 'src/welcome/welcome.css'), join(DIST, 'welcome/welcome.css'));
 

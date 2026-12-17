@@ -125,7 +125,7 @@ function openTool(hub: PageHub, catalogs: string[]): AgentTool<any> {
       type: 'object', required: ['page'],
       properties: {
         page: { type: 'string', description: '页面句柄（目录里「页面 xxx」的 xxx）' },
-        domain: { type: 'string', description: '打开整个领域' },
+        domain: { type: 'string', description: '业务领域 id（仅当目录列出了「领域 xxx」时填写；不是网站域名，未声明领域时留空）' },
         skills: { type: 'array', items: { type: 'string' }, description: '按技能名打开' },
       },
     } as any,
@@ -138,8 +138,13 @@ function openTool(hub: PageHub, catalogs: string[]): AgentTool<any> {
       const names = new Set<string>(Array.isArray(params.skills) ? params.skills.map(String) : []);
       const domain = typeof params.domain === 'string' ? params.domain : '';
       if (!domain && !names.size) throw new Error('domain 和 skills 至少给一个');
-      if (domain && !(page.tools?.domains as DomainInfo[] | undefined)?.some((d) => d.id === domain)) throw new Error(`页面 ${key} 没有领域 ${domain}`);
-      const picked = defs.filter((d) => names.has(d.name) || (domain && d.domains?.includes(domain)));
+      const domains = (page.tools?.domains as DomainInfo[] | undefined) ?? [];
+      const hasDomain = !!domain && domains.some((d) => d.id === domain);
+      if (domain && !hasDomain && !names.size) {
+        const hint = domains.length ? `可用领域：${domains.map((d) => d.id).join('、')}` : '该页面未声明业务领域（请勿填写网站域名，直接传 skills 打开）';
+        throw new Error(`页面 ${key} 没有领域 ${domain}；${hint}`);
+      }
+      const picked = defs.filter((d) => names.has(d.name) || (hasDomain && d.domains?.includes(domain)));
       const missing = [...names].filter((n) => !defs.some((d) => d.name === n));
       if (!picked.length) throw new Error(`没找到要打开的技能${missing.length ? `：${missing.join('、')}` : ''}；可用：${defs.map((d) => d.name).join('、')}`);
       const opened = openedFor(hub, page.info.bizId);

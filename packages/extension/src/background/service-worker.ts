@@ -5,11 +5,14 @@
 import { toFactoryBody, wrapSkillForUserScript } from '../shared/codegen.ts';
 import { matchesAny } from '../shared/match.ts';
 import { loadSkills } from '../shared/storage.ts';
+import { mergeLiveSkills, mergeToolLists, type LiveSkill, type ToolList } from '../shared/tools.ts';
 import type { ExtStatus, StoredSkill } from '../shared/types.ts';
 
 const BRIDGE_SCRIPT_ID = 'mw-ext-bridge';
 const PRELUDE_US_ID = 'mw-prelude-us';
 const PRELUDE_MAIN_ID = 'mw-prelude-main';
+/** 两个执行环境各用一份文件（内容相同），见 scripts/build.ts */
+const PRELUDE_FILE = { USER_SCRIPT: 'content/runner-prelude.js', MAIN: 'content/runner-prelude-main.js' } as const;
 
 // 按标签页隔离 Side Panel（Tab-scoped）：关闭全局默认面板，只在用户点击图标或悬浮球时为当前 Tab 开启。
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch((err) => {
@@ -98,7 +101,7 @@ async function syncUserScripts(): Promise<{ available: boolean; registered: numb
     toRegister.push({
       id: PRELUDE_US_ID,
       matches: usMatches,
-      js: [{ file: 'content/runner-prelude.js' }],
+      js: [{ file: PRELUDE_FILE.USER_SCRIPT }],
       world: 'USER_SCRIPT',
       allFrames: true,
       runAt: 'document_start',
@@ -108,7 +111,7 @@ async function syncUserScripts(): Promise<{ available: boolean; registered: numb
     toRegister.push({
       id: PRELUDE_MAIN_ID,
       matches: mainMatches,
-      js: [{ file: 'content/runner-prelude.js' }],
+      js: [{ file: PRELUDE_FILE.MAIN }],
       world: 'MAIN',
       allFrames: true,
       runAt: 'document_start',
@@ -158,9 +161,13 @@ async function injectIntoTab(tabId: number, url: string): Promise<{ liveInjected
       const group = matched.filter((s) => (s.world === 'MAIN' ? 'MAIN' : 'USER_SCRIPT') === world);
       if (!group.length) continue;
       try {
-        await usApi.execute({ target: { tabId, frameIds: [f.frameId] }, world, js: [{ file: 'content/runner-prelude.js' }] });
+        await usApi.execute({ target: { tabId, frameIds: [f.frameId] }, world, js: [{ file: PRELUDE_FILE[world] }] });
         for (const skill of group) {
-          await usApi.execute({ target: { tabId, frameIds: [f.frameId] }, world, js: [{ code: wrapSkillForUserScript(skill) }] });
+          try {
+            await usApi.execute({ target: { tabId, frameIds: [f.frameId] }, world, js: [{ code: wrapSkillForUserScript(skill) }] });
+          } catch (err) {
+            console.warn(`[MindWire Extension] inject skill ${skill.id} failed:`, err);
+          }
         }
       } catch (err) {
         console.warn(`[MindWire Extension] live userScripts.execute (${world}, frame ${f.frameId}) failed:`, err);
@@ -200,6 +207,21 @@ async function sendFrameMessage<T = Record<string, unknown>>(tabId: number, fram
   } catch {
     return null;
   }
+}
+
+/**
+ * 当前标签页里真正加载了技能的 frame，顶层在前。
+ * 没装技能的 frame 不会应答，所以只问顶层和 URL 命中已启用技能的子 frame，避免整页等它们超时。
+ */
+async function framesWithSkills(tabId: number, url?: string): Promise<Array<{ frameId: number; skills: LiveSkill[] }>> {
+  const frames = await listAuthorizedFrames(tabId, url);
+  const enabled = (await loadSkills()).filter((s) => s.enabled);
+  const candidates = frames.filter((f) => f.frameId === 0 || enabled.some((s) => matchesAny(f.href, s.matches)));
+  const described = await Promise.all(candidates.map(async ({ frameId }) => {
+    const resp = await sendFrameMessage<{ ok?: boolean; skills?: LiveSkill[] }>(tabId, frameId, { type: 'mw-ext:describe' });
+    return { frameId, skills: resp?.skills ?? [] };
+  }));
+  return described.filter((d) => d.skills.length);
 }
 
 async function getActiveStatus(tabId?: number): Promise<ExtStatus> {
@@ -255,6 +277,9 @@ chrome.permissions.onAdded.addListener(() => {
 chrome.permissions.onRemoved.addListener(() => {
   void syncBridgeRegistration();
 });
+
+/** 已取消的调用：取消可能发生在还没派发到 frame 的时候 */
+const cancelledCalls = new Set<string>();
 
 // 消息路由
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -369,37 +394,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
-  if (msg.type === 'mw-ext:all_list_tools') {
+  if (msg.type === 'mw-ext:all_describe') {
     (async () => {
       try {
-        const tabId = Number(msg.tabId);
-        const url = typeof msg.url === 'string' ? msg.url : undefined;
-        const frames = await listAuthorizedFrames(tabId, url);
-        const tools: Array<Record<string, unknown>> = [];
-        const seen = new Set<string>();
-        const skillsState: Record<string, unknown> = {};
-        let anyOk = false;
-
-        await Promise.all(frames.map(async (f) => {
-          const resp = await sendFrameMessage<{ ok?: boolean; result?: { tools?: Array<Record<string, unknown>>; state?: { skills?: Record<string, unknown> } } }>(
-            tabId,
-            f.frameId,
-            { type: 'mw-ext:list_tools', domain: msg.domain },
-          );
-          if (!resp?.ok || !resp.result) return;
-          anyOk = true;
-          for (const t of resp.result.tools ?? []) {
-            const name = String(t.name ?? '');
-            if (name && !seen.has(name)) { seen.add(name); tools.push(t); }
-          }
-          if (resp.result.state?.skills) Object.assign(skillsState, resp.result.state.skills);
-        }));
-
-        if (!anyOk) {
-          sendResponse({ ok: false, error: '页面技能未响应（请确认已启用「允许用户脚本」并刷新页面）' });
-          return;
-        }
-        sendResponse({ ok: true, result: { tools, ...(Object.keys(skillsState).length ? { state: { skills: skillsState } } : {}) } });
+        const frames = await framesWithSkills(Number(msg.tabId), typeof msg.url === 'string' ? msg.url : undefined);
+        sendResponse({ ok: true, skills: mergeLiveSkills(frames.map((f) => f.skills)) });
       } catch (err) {
         sendResponse({ ok: false, error: (err as Error).message });
       }
@@ -407,24 +406,62 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === 'mw-ext:all_list_tools') {
+    (async () => {
+      try {
+        const tabId = Number(msg.tabId);
+        const frames = (await framesWithSkills(tabId, typeof msg.url === 'string' ? msg.url : undefined))
+          .filter((f) => f.skills.some((s) => !s.error));
+        const responses = await Promise.all(frames.map((f) =>
+          sendFrameMessage<{ ok?: boolean; result?: ToolList }>(tabId, f.frameId, { type: 'mw-ext:list_tools', domain: msg.domain }),
+        ));
+        const lists = responses.flatMap((r) => r?.ok && r.result ? [r.result] : []);
+        if (!lists.length) {
+          sendResponse({ ok: false, error: '页面技能未响应（请确认已启用「允许用户脚本」并刷新页面）' });
+          return;
+        }
+        sendResponse({ ok: true, result: mergeToolLists(lists) });
+      } catch (err) {
+        sendResponse({ ok: false, error: (err as Error).message });
+      }
+    })();
+    return true;
+  }
+
+  if (msg.type === 'mw-ext:all_cancel') {
+    const callId = String(msg.callId);
+    cancelledCalls.add(callId);
+    setTimeout(() => cancelledCalls.delete(callId), 60_000);
+    // 不带 frameId 会发给该标签页的所有 frame，只有持有这次调用的会处理
+    chrome.tabs.sendMessage(Number(msg.tabId), { type: 'mw-ext:cancel', callId }).catch(() => {});
+    sendResponse({ ok: true });
+    return false;
+  }
+
   if (msg.type === 'mw-ext:all_invoke') {
     (async () => {
       try {
         const tabId = Number(msg.tabId);
-        const url = typeof msg.url === 'string' ? msg.url : undefined;
-        const frames = await listAuthorizedFrames(tabId, url);
-        // 并发路由到所有已授权 frame（由 runner-prelude 的 skillsMap.has(tool) 保证只有真正持有该技能的 frame 响应）
-        const results = await Promise.all(frames.map((f) =>
-          sendFrameMessage<{ ok?: boolean; result?: unknown; error?: string }>(
-            tabId,
-            f.frameId,
-            { type: 'mw-ext:invoke', tool: msg.tool, args: msg.args, approved: !!msg.approved },
-          ),
-        ));
-        const hit = results.find((r) => r?.ok);
-        if (hit) { sendResponse(hit); return; }
-        const errHit = results.find((r) => r?.error);
-        sendResponse({ ok: false, error: errHit?.error || '页面技能未响应' });
+        const callId = String(msg.callId || crypto.randomUUID());
+        const tool = String(msg.tool ?? '');
+        const actionName = String(msg.args?.action ?? '');
+        const holders = (await framesWithSkills(tabId, typeof msg.url === 'string' ? msg.url : undefined)).flatMap((f) => {
+          const skill = f.skills.find((s) => s.id === tool && !s.error);
+          return skill ? [{ frameId: f.frameId, action: skill.actions.find((a) => a.name === actionName) }] : [];
+        });
+        // 逐个 frame 调用，成功就停：同一技能可能同时加载在顶层和子 frame，并发会让动作执行多次。
+        // 只有读取动作失败才换下一个 frame，其他动作失败时可能已经生效，不能换地方重做。
+        let error = `技能 ${tool} 没有加载到当前页面，请刷新页面后重试`;
+        for (const { frameId, action } of holders) {
+          if (cancelledCalls.has(callId)) { error = '已取消'; break; }
+          const resp = await sendFrameMessage<{ ok?: boolean; result?: unknown; error?: string; timedOut?: boolean }>(
+            tabId, frameId, { type: 'mw-ext:invoke', callId, tool, args: msg.args, approved: !!msg.approved },
+          );
+          if (resp?.ok) { sendResponse(resp); return; }
+          error = resp?.error || '页面在执行过程中刷新或跳转了，没有拿到结果。如果是写入操作，先核实是否已生效，不要直接重试';
+          if (resp?.timedOut || (action && action.sideEffect !== 'none')) break;
+        }
+        sendResponse({ ok: false, error });
       } catch (err) {
         sendResponse({ ok: false, error: (err as Error).message });
       }
@@ -455,7 +492,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
         // 确保 bridge.js 和 runner-prelude.js 都已就绪
         await chrome.scripting.executeScript({ target: { tabId }, files: ['content/bridge.js'] });
-        await usApi.execute({ target: { tabId }, world, js: [{ file: 'content/runner-prelude.js' }] });
+        await usApi.execute({ target: { tabId }, world, js: [{ file: PRELUDE_FILE[world] }] });
 
         const testId = `t_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         const waitPromise = chrome.tabs.sendMessage(tabId, { type: 'mw-ext:wait_test', testId });
