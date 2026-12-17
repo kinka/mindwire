@@ -120,4 +120,14 @@ describe('回归检查', () => {
     expect((await check(next, { test: offline })).ok).toBe(false);
     expect((await check(next, { test: offline, declared })).pending).toEqual(['list']);
   });
+  test('写了审批卡的动作标成 none 也不会被自动重跑', async () => {
+    const risky = base.replace("sideEffect: 'ui', handler() { pick", "sideEffect: 'none', confirm: () => ({ title: '确认交卷' }), handler() { pick");
+    const ran: string[] = [];
+    const r = await checkRegression({
+      oldCode: risky, newCode: risky.replace('o.click();', 'o.focus(); o.click();'), verified: verifiedOf(risky), declared: {},
+      test: async (_code, name) => { ran.push(name); return { ok: true, data: 1 }; },
+    });
+    expect([ran, r.ok]).toEqual([[], false]);
+    expect(r.problems[0]).toContain('无法自动验证：「answer」');
+  });
 });

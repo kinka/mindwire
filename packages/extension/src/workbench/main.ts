@@ -10,8 +10,8 @@ import { defaultMatchForUrl, matchesAny, normalizeMatches } from '../shared/matc
 import { addVerified, loadHistory, loadSkills, loadVerified, saveSkillVersion, type SkillVersion } from '../shared/storage.ts';
 import { EFFECT_LABEL, type LiveSkill } from '../shared/tools.ts';
 import type { ExtStatus, PageSnapshot, StoredSkill } from '../shared/types.ts';
-import { findError, tryAnalyze, validRecords, withSkillId, type ActionInfo, type SkillAnalysis, type VerifiedMap } from '../shared/verify.ts';
-import { createSkillBuilderRun, type BuilderHost, type BuilderStep } from '../sidepanel/builder-agent.ts';
+import { canRerun, findError, tryAnalyze, validRecords, withSkillId, type ActionInfo, type SkillAnalysis, type VerifiedMap } from '../shared/verify.ts';
+import { DraftRejected, createSkillBuilderRun, type BuilderHost, type BuilderStep } from '../sidepanel/builder-agent.ts';
 import { loadWorkbenchModel, modelLabel, openModelSettings } from './model-view.ts';
 import { openPublish } from './publish-view.ts';
 import { countChunks, createView, goToNextChunk, goToPreviousChunk, newState, replaceCode, setCompare, setReadOnly } from './editor.ts';
@@ -43,6 +43,8 @@ type Doc = {
   log: BuilderStep[];
   message: { text: string; error?: boolean };
   abort?: () => void;
+  /** 没通过检查、没采用的草稿，以及它是在什么代码上改的 */
+  rejected?: { code: string; base: string; instruction: string };
   compareWith: string | null;
   /** 最近一次能解析的结果；正在输入、语法暂时不完整时先显示它 */
   analysis: SkillAnalysis | null;
@@ -262,6 +264,7 @@ function renderAi() {
   button('btn-run').disabled = !d || !!d.abort;
   button('btn-stop').hidden = !d?.abort;
   button('btn-undo').hidden = !d?.undo.length || !!d.abort;
+  button('btn-draft').hidden = !d?.rejected || !!d.abort;
 }
 
 function renderMeta() {
@@ -370,7 +373,7 @@ function actionCard(d: Doc, name: string, info: ActionInfo, flags: { isNew: bool
   run.disabled = !!result?.busy || !!d.abort;
   run.addEventListener('click', () => { void runAction(d, name); });
   row.append(run);
-  if (info.sideEffect !== 'none') row.append(el('span', 'ext-muted', '会真的操作业务页面'));
+  if (!canRerun(info)) row.append(el('span', 'ext-muted', '会真的操作业务页面'));
   body.append(row);
   if (result && !result.busy) body.append(el('pre', `wb-result${result.ok ? '' : ' error'}`, result.text));
   card.append(body);
@@ -528,6 +531,7 @@ async function runAi() {
 
   d.log = [];
   d.message = { text: '' };
+  d.rejected = undefined;
   const run = createSkillBuilderRun({
     mode: generate ? 'generate' : 'refine',
     settings,
@@ -567,6 +571,7 @@ async function runAi() {
     // 中途的草稿没通过检查，退回修改前的代码
     setCode(d, base);
     compareWith(d, null);
+    if (err instanceof DraftRejected) d.rejected = { code: err.draft, base, instruction };
     d.message = { text: `${generate ? '生成' : '修改'}没有完成：${(err as Error).message}`, error: true };
   } finally {
     if (d.log.at(-1)?.kind === 'progress') d.log.pop();
@@ -592,6 +597,19 @@ button('btn-run').addEventListener('click', () => { void runAi(); });
 button('btn-stop').addEventListener('click', () => { doc?.abort?.(); });
 $('ai-input').addEventListener('input', () => { if (doc) doc.instruction = $<HTMLTextAreaElement>('ai-input').value; });
 $('ai-input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void runAi(); } });
+button('btn-draft').addEventListener('click', () => {
+  const d = doc;
+  if (!d?.rejected) return;
+  const { code, base, instruction } = d.rejected;
+  d.rejected = undefined;
+  d.undo.push({ code: codeOf(d), notes: d.notes, meta: { ...d.meta } });
+  setCode(d, code);
+  compareWith(d, base);
+  d.notes = [...d.notes, `${instruction}（未通过回归检查的草稿，人工采用）`.slice(0, 300)];
+  d.message = { text: '已载入草稿，还没有保存。它没通过回归检查：先看一遍改动，试跑改到的动作，没问题再保存；不要的话点「撤销上一步」。', error: true };
+  renderAll();
+  goToNextChunk(view);
+});
 button('btn-undo').addEventListener('click', () => {
   const last = doc?.undo.pop();
   if (!doc || !last) return;

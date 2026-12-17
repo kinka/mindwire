@@ -89,7 +89,7 @@ if (!globalThis.__mwExtPreludeLoaded) {
       const ctx = {
         bizIds: [],
         signal: controller.signal,
-        deadline: Date.now() + 10_000,
+        deadline: Date.now() + INVOKE_TIMEOUT_MS - 5_000,
         callId: testId,
         confirm: async (): Promise<ConfirmOutcome> => 'rejected',
       };

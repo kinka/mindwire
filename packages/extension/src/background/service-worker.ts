@@ -373,19 +373,23 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const limit = Math.min(Math.max(1, Number(msg.limit) || 10), 25);
         let total = 0;
         const items: Record<string, unknown>[] = [];
+        let answered = false, error = '';
         for (const f of targets) {
-          const resp = await sendFrameMessage<{ ok?: boolean; result?: { total?: number; items?: Record<string, unknown>[] } }>(
+          const resp = await sendFrameMessage<{ ok?: boolean; error?: string; result?: { total?: number; items?: Record<string, unknown>[] } }>(
             tabId,
             f.frameId,
             { type: 'mw-ext:query_dom', selector: msg.selector, text: msg.text, limit },
           );
-          if (!resp?.ok || !resp.result) continue;
+          if (!resp?.ok || !resp.result) { error ||= resp?.error ?? ''; continue; }
+          answered = true;
           total += resp.result.total ?? 0;
           for (const it of resp.result.items ?? []) {
             if (items.length >= limit) break;
             items.push(f.frameId !== 0 ? { ...it, frame: `cross-origin:${f.origin}` } : it);
           }
         }
+        // 选择器写错时要说出来，不能当成「命中 0 个」
+        if (!answered && error) throw new Error(error);
         sendResponse({ ok: true, result: { total, shown: items.length, items } });
       } catch (err) {
         sendResponse({ ok: false, error: (err as Error).message });

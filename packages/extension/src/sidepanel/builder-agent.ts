@@ -9,7 +9,7 @@ import { Agent, type AgentMessage, type AgentTool, type AgentToolResult } from '
 import { models, recoverStalled, withUnwrap, type Settings } from '@kinka/mindwire/runtime';
 import { extractGeneratedCode } from '../shared/generator.ts';
 import type { PageSnapshot } from '../shared/types.ts';
-import { analyzeSkill, checkRegression, reportText, tryAnalyze, validRecords, type TestOutcome, type VerifiedMap } from '../shared/verify.ts';
+import { analyzeSkill, canRerun, checkRegression, reportText, tryAnalyze, validRecords, type TestOutcome, type VerifiedMap } from '../shared/verify.ts';
 
 export type BuilderStep =
   | { kind: 'tool_start'; name: string; summary: string }
@@ -87,6 +87,7 @@ const BUILDER_SYSTEM_PROMPT = `你是 MindWire 技能构建智能体（Skill Bui
 - 常见组件库、iframe 与 Shadow DOM 注意：
   - **同源 iframe**：若 \`capture_page_snapshot\` 返回了 \`frames\` 或 \`query_dom\` 结果带 \`frame\` 字段（例如 \`#container\`），说明目标内容在同源 iframe 里！代码里务必通过 \`document.querySelector('#container')?.contentDocument\` 读取和操作元素，不能只查顶层 \`document\`。
   - **跨域 iframe**：若 \`frame\` 以 \`cross-origin:\` 开头，说明目标内容在跨域 iframe 中，无法从顶层读 \`contentDocument\`，应直接按当前 \`document\` 写逻辑并在 \`matches\` 中加入该子 iframe 的 origin（扩展支持 \`allFrames: true\` 直接注入到子 iframe）。
+  - \`query_dom\` 可以用 \`>>>\` 逐层进入同源 iframe 或 Shadow DOM，例如 \`#container >>> .btn\`；不写也会自动查所有同源 iframe。\`>>>\` 只能用在 \`query_dom\` 里，技能代码里不能用。
   - **Shadow DOM**：若 \`query_dom\` 结果带 \`shadow\` 字段（例如 \`my-dialog >>> my-form\`），需依次通过 \`host.shadowRoot.querySelector(...)\` 穿透访问内部元素。
   - Element UI 表格常含固定列副本，优先用 \`.el-table__body-wrapper table.el-table__body tbody tr\` 和 \`.el-table__header-wrapper table.el-table__header thead th\`；不要因为多个 \`.el-table__body\` 就报错返回 0。
   - Element UI 下拉框（\`.el-select\`）可点击输入框展开 \`.el-select-dropdown:not([style*="display: none"]) .el-select-dropdown__item\` 按文字点击选择，再点「查询」按钮并等待表格刷新。
@@ -103,8 +104,10 @@ const BUILDER_SYSTEM_PROMPT = `你是 MindWire 技能构建智能体（Skill Bui
 const IDLE_TIMEOUT_MS = 60_000;
 const TURN_TIMEOUT_MS = 180_000;
 const SNAPSHOT_TIMEOUT_MS = 20_000;
-const TEST_TIMEOUT_MS = 25_000;
-const MAX_TURNS = 12;
+const TEST_TIMEOUT_MS = 35_000; // 比页面里的 30 秒略长，让页面先报出原因
+const MAX_TURNS = { generate: 12, refine: 16 };
+/** 草稿写好了却没提交时，额外给几轮收尾 */
+const WRAP_UP_TURNS = 4;
 
 const TOOL_LABELS: Record<string, string> = {
   capture_page_snapshot: '采集页面骨架',
@@ -161,6 +164,12 @@ function trimBuilderMessages(messages: AgentMessage[]): AgentMessage[] {
     }
     return msg;
   });
+}
+
+/** 没有得到可用的结果，但有一份改到一半的草稿，用户可以自己看看要不要。 */
+export class DraftRejected extends Error {
+  draft: string;
+  constructor(message: string, draft: string) { super(message); this.draft = draft; }
 }
 
 const textResult = (data: unknown): AgentToolResult<unknown> => {
@@ -301,7 +310,13 @@ export function createSkillBuilderRun(options: BuilderRunOptions) {
         draft = next;
         options.onDraft?.(draft);
         options.onStep?.({ kind: 'tool_end', name: 'edit_skill', ok: true, summary: `已修改 ${edits.length} 处` });
-        return textResult({ ok: true, ...(original ? { affectedActions: affected() } : {}) });
+        const changed = original ? affected() : [];
+        const now = original ? analyzeSkill(draft).actions : {};
+        const manual = changed.filter((n) => !now[n] || !canRerun(now[n]!));
+        return textResult({
+          ok: true, ...(original ? { affectedActions: changed } : {}),
+          ...(manual.length ? { hint: `${manual.join('、')} 的实现也变了，而且没法自动验证。用户没要求改的，现在就改回去，把新行为放进新函数；确实要改的，提交时在 finish_skill 的 changes 里逐个说明理由` } : {}),
+        });
       },
     },
     {
@@ -333,6 +348,7 @@ export function createSkillBuilderRun(options: BuilderRunOptions) {
         options.onStep?.({ kind: 'tool_start', name: 'test_skill', summary: `沙箱${label}…` });
         try {
           const info = analyzeSkill(draft).actions[params.action ?? ''];
+          if (info?.confirm && info.sideEffect !== 'write') throw new Error('这个动作写了 confirm，执行后会真的改变业务数据，构建时不试跑。改到它就在 finish_skill 的 changes 里说明，由用户实际使用时确认');
           const res = await runTest(draft, params.action, args, params.world);
           const data = res.invoke?.data as { ok?: unknown } | undefined;
           // 写操作在沙箱里一定被拦下，handler 没有真正执行，不算验证过
@@ -390,6 +406,7 @@ export function createSkillBuilderRun(options: BuilderRunOptions) {
   ];
 
   let turn = 0;
+  let turnLimit = MAX_TURNS[options.mode];
   let inModelTurn = false;
   let turnStartMs = 0;
   let lastActivityMs = 0;
@@ -446,7 +463,7 @@ export function createSkillBuilderRun(options: BuilderRunOptions) {
     },
     toolExecution: 'sequential',
     transformContext: async (messages) => trimBuilderMessages(messages),
-    shouldStopAfterTurn: () => !!finished || turn >= MAX_TURNS,
+    shouldStopAfterTurn: () => !!finished || turn >= turnLimit,
     streamFn: models.streamFn(() => options.settings),
     getApiKey: () => options.settings.apiKey,
   });
@@ -509,7 +526,20 @@ export function createSkillBuilderRun(options: BuilderRunOptions) {
     options.onStep?.({ kind: 'status', text: '技能构建智能体已启动…' });
     try {
       await agent.prompt(userPrompt);
-      await recoverStalled(agent, () => !!finished || userAborted || !!timedOutReason || turn >= MAX_TURNS);
+      const stop = () => !!finished || userAborted || !!timedOutReason || turn >= turnLimit;
+      await recoverStalled(agent, stop);
+      // 轮数用完或忘了提交：草稿已经改好的话，让它提交，不要直接作废
+      const ended = agent.state.messages.at(-1) as { stopReason?: string } | undefined;
+      if (!finished && !userAborted && !timedOutReason && draft && draft !== original && ended?.stopReason !== 'error') {
+        turnLimit = turn + WRAP_UP_TURNS;
+        options.onStep?.({ kind: 'status', text: '草稿还没提交，提醒模型收尾…' });
+        const changed = original ? affected() : [];
+        await agent.prompt([
+          `草稿还没有提交。不要再探查或试跑，最多还有 ${WRAP_UP_TURNS} 轮，现在就调用 finish_skill。`,
+          ...(changed.length ? [`和修改前相比，这些现有动作的实现变了：${changed.join('、')}。用户要求确实需要改的，在 changes 里逐个写明理由；其余的先用 edit_skill 改回去。`] : []),
+        ].join('\n'));
+        await recoverStalled(agent, stop);
+      }
     } finally {
       stopHeartbeat();
     }
@@ -547,7 +577,7 @@ export function createSkillBuilderRun(options: BuilderRunOptions) {
         options.onStep?.({ kind: 'tool_end', name: 'finish_skill', ok: true, summary: [outcome.summary, outcome.report].filter(Boolean).join('｜') });
         return outcome;
       }
-      if (original) throw new Error(`改动没有通过回归检查，已保留原来的代码。${outcome.problems.join('；')}`);
+      if (original) throw new DraftRejected(`模型用了 ${turn} 轮仍没有正常提交，最后的草稿也没通过回归检查，已保留原来的代码。${outcome.problems.join('；')}`, draft);
       return { code: draft, summary: `⚠️ 这份代码没有通过检查（${outcome.problems.join('；')}），请修改后再保存。`, verified: {} };
     }
     if (last?.stopReason === 'length') {

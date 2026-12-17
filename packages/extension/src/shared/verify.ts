@@ -228,6 +228,9 @@ export function resultLoss(before: unknown, after: unknown, path = '结果', dep
   return [];
 }
 
+/** 能不能替用户重跑。写了审批卡的动作（交卷、重置、提交）就算标成 none，也会真的改数据，不能拿来自动验证。 */
+export const canRerun = (a: Pick<ActionInfo, 'sideEffect' | 'confirm'>) => a.sideEffect === 'none' && !a.confirm;
+
 export type TestOutcome = { ok: true; data: unknown } | { ok: false; error: string };
 
 export type RegressionReport = {
@@ -268,6 +271,7 @@ export async function checkRegression(options: {
   const isDeclared = (name: string) => Object.hasOwn(declared, name) && !!declared[name]!.trim();
   report.added = Object.keys(after).filter((n) => !Object.hasOwn(before, n));
 
+  const unverifiable: string[] = [];
   for (const [name, old] of Object.entries(before)) {
     const tag = records[name] ? `「${name}」（已验证过）` : `「${name}」`;
     if (!Object.hasOwn(after, name)) {
@@ -288,7 +292,7 @@ export async function checkRegression(options: {
     }
 
     // 只有新旧都是读取动作才能自动重跑；操作界面、跳转、写入不能替用户执行
-    if (old.sideEffect === 'none' && now.sideEffect === 'none') {
+    if (canRerun(old) && canRerun(now)) {
       const args = records[name]?.args ?? {};
       const compare = async () => {
         const was = await test(oldCode, name, args);
@@ -307,8 +311,9 @@ export async function checkRegression(options: {
       if (diff && (diff.failed || !isDeclared(name))) { report.problems.push(`${tag}${diff.losses.slice(0, 4).join('；')}`); continue; }
     }
     if (isDeclared(name)) report.pending.push(name);
-    else report.problems.push(`${tag}的实现被改动了（它自己或它用到的公共函数），而且无法自动验证`);
+    else unverifiable.push(tag);
   }
+  if (unverifiable.length) report.problems.push(`这些动作的实现被改动了（它自己或它用到的公共函数），而且无法自动验证：${unverifiable.join('、')}`);
   report.ok = !report.problems.length;
   return report;
 }

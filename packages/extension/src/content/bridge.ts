@@ -271,18 +271,34 @@ if (!globalThis.__mwExtBridgeLoaded) {
     };
   }
 
+  /** 支持 #frame >>> .item：逐层进入同源 iframe 或 Shadow DOM 再查。 */
+  function selectIn(roots: RootCtx[], selector: string): Array<{ el: Element; frame?: string; shadow?: string }> {
+    const inner = (el: Element): Node | null => { try { return el.shadowRoot ?? (el as HTMLIFrameElement).contentDocument ?? null; } catch { return null; } };
+    const found = new Map<Element, { el: Element; frame?: string; shadow?: string }>();
+    // 没有 >>> 就整条交给浏览器；有的话按最外层逗号拆开，各走各的层级
+    for (const part of selector.includes('>>>') ? selector.split(/,(?![^([]*[)\]])/) : [selector]) {
+      const steps = part.split('>>>').map((s) => s.trim());
+      const last = steps.pop()!;
+      let scope = roots;
+      for (const step of steps) {
+        const next = new Set(scope.flatMap((r) => [...r.root.querySelectorAll(step)].map(inner)));
+        scope = roots.filter((r) => next.has(r.root));
+      }
+      for (const { root, frame, shadow } of scope) for (const el of root.querySelectorAll(last)) if (!found.has(el)) found.set(el, { el, frame, shadow });
+    }
+    return [...found.values()];
+  }
+
   function queryDom(params: { selector?: string; text?: string; limit?: number }) {
     const limit = Math.min(Math.max(1, Number(params.limit) || 10), 25);
     const selector = typeof params.selector === 'string' ? params.selector.trim() : '';
     const textQuery = typeof params.text === 'string' ? params.text.trim().toLowerCase() : '';
 
     const matched: Array<{ el: Element; frame?: string; shadow?: string }> = [];
-    for (const { root, frame, shadow } of collectRoots()) {
-      if (selector) {
-        for (const el of [...root.querySelectorAll(selector)]) {
-          if (!el.closest('[data-mindwire-ext-fab]')) matched.push({ el, frame, shadow });
-        }
-      } else if (textQuery) {
+    const roots = collectRoots();
+    if (selector) matched.push(...selectIn(roots, selector).filter(({ el }) => !el.closest('[data-mindwire-ext-fab]')));
+    else for (const { root, frame, shadow } of roots) {
+      if (textQuery) {
         const all = [...root.querySelectorAll('*')].filter((el) => !el.closest('[data-mindwire-ext-fab]') && isVisible(el));
         for (const el of all) {
           const txt = (el.textContent || '').trim().toLowerCase();
@@ -464,13 +480,13 @@ if (!globalThis.__mwExtBridgeLoaded) {
       const testId = String(msg.testId || '');
       const expire = () => {
         pending.delete(testId);
-        sendResponse({ ok: false, error: '试跑超时（请确认已开启「允许用户脚本」）' });
+        sendResponse({ ok: false, error: `试跑 ${INVOKE_TIMEOUT_MS / 1000} 秒内没有返回结果：动作可能一直在等页面变化，或者页面中途跳转了。它可能已经执行了一部分` });
       };
       pending.set(testId, {
         resolve: (result) => sendResponse({ ok: true, result }),
         reject: (err) => sendResponse({ ok: false, error: err.message }),
         expire,
-        timer: setTimeout(expire, 12_000),
+        timer: setTimeout(expire, INVOKE_TIMEOUT_MS),
       });
       return true;
     }
