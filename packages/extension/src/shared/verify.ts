@@ -19,6 +19,8 @@ export type ActionInfo = {
   /** 动作自身加上它（间接）用到的所有顶层代码；不含说明文字、注释和空白 */
   fingerprint: string;
   sideEffect: string;
+  /** 写了审批卡内容（只有 write 动作会真的弹出来） */
+  confirm: boolean;
   params: string[];
   description: string;
   /** 参数说明和类型，写成字面量时才有 */
@@ -168,6 +170,7 @@ export function analyzeSkill(code: string): SkillAnalysis {
     actions[keyOf(prop)!] = {
       fingerprint: hash([own, ...[...seen].map((u) => u.text).sort()].join('\n')),
       sideEffect: effect ? String(effect.value ?? 'unknown') : 'none',
+      confirm: !!propOf(def, 'confirm') && propOf(def, 'confirm')!.value?.value !== false,
       params: Object.keys(notes),
       description: literal(propOf(def, 'description')?.value),
       notes,

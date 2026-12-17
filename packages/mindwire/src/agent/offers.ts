@@ -1,6 +1,7 @@
 // 「下一步」按钮：模型提议、用户决定。超出这次要求的工作（同样的改动用到别处、顺手补一份图表）不擅自做，
 // 而是在本轮最后摆出 1–3 个按钮，用户点了才作为下一条消息发回来。
 import type { AgentTool } from '@earendil-works/pi-agent-core';
+import { unwrapArgs } from './args.ts';
 import { t } from '../core/i18n.ts';
 
 export type Offer = { label: string; message: string };
@@ -37,7 +38,8 @@ export function offerTool(show: (offers: Offer[]) => void, description = DESCRIP
 }
 
 /** 调用参数里的按钮，清洗过；恢复历史会话时也用它重画按钮。 */
-export function offersOf(args: any): Offer[] {
+export function offersOf(input: any): Offer[] {
+  const args = unwrapArgs(input, ['options']) as any;
   const list: unknown[] = Array.isArray(args?.options) ? args.options : [];
   return list.filter((o: any) => typeof o?.label === 'string' && typeof o?.message === 'string' && o.label.trim() && o.message.trim())
     .slice(0, 3).map((o: any) => ({ label: o.label.trim().slice(0, 24), message: o.message.trim().slice(0, 600) }));

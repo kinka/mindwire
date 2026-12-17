@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { parseRegistryManifest, resolveRegistryUrl, resolveSkillEntryUrl, toAuthenticatedRequest } from '../src/shared/registry.ts';
+import { fetchRegistry, fetchSkillCode, parseRegistryManifest, resolveRegistryUrl, resolveSkillEntryUrl, toAuthenticatedRequest } from '../src/shared/registry.ts';
 
 describe('registry', () => {
   test('解析 GitHub 简写、内部 GitLab 仓库与完整 HTTPS URL', () => {
@@ -44,6 +44,24 @@ describe('registry', () => {
       'https://gitlab.example.com/api/v4/projects/team%2Fcommon%2Fmindwire-skills/repository/files/skills%2Fdemo.js/raw?ref=master',
     );
     expect((withToken.init.headers as Record<string, string>)['PRIVATE-TOKEN']).toBe('glpat-secret');
+  });
+
+  test('Gitee 企业版：地址栏里复制的各种地址都能认', () => {
+    const at = 'https://code.example.com/org/_code/team/sub/skills';
+    const api = (branch: string, path: string) => `https://code.example.com/api/code/api/team/sub/skills/-/heads%2F${branch}/blobs?path=${path}`;
+    for (const spec of [at, `${at}/`, `${at}.git`, `${at}/registry.json`, `${at}/-/code`, `${at}/-/pull_requests`, `${at}/-/blob/heads%2Fmaster?path=registry.json`]) {
+      expect(resolveRegistryUrl(spec)).toBe(api('master', 'registry.json'));
+    }
+    expect(resolveRegistryUrl(`${at}/-/tree/heads%2Fdev`)).toBe(api('dev', 'registry.json'));
+    const nested = resolveRegistryUrl(`${at}/-/blob/heads%2Fdev?path=pages/registry.json`);
+    expect(nested).toBe(api('dev', 'pages%2Fregistry.json'));
+    expect(resolveSkillEntryUrl(nested, 'demo/skill.js')).toBe(api('dev', 'pages%2Fdemo%2Fskill.js'));
+  });
+
+  test('拿到网页而不是文件：说清楚原因，也不会把网页当成技能代码', async () => {
+    const fetcher = (async () => new Response('<!doctype html><html></html>', { headers: { 'content-type': 'text/html' } })) as unknown as typeof fetch;
+    await expect(fetchRegistry('https://x.example.com/registry.json', { fetcher })).rejects.toThrow('拿到的是网页，不是文件内容。请先在浏览器里登录 x.example.com');
+    await expect(fetchSkillCode('https://x.example.com/registry.json', 'a.js', { fetcher })).rejects.toThrow('拿到的是网页');
   });
 
   test('解析相对与绝对技能入口 URL', () => {

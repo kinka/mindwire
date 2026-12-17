@@ -98,3 +98,22 @@ button:focus-visible, summary:focus-visible, select:focus-visible, textarea:focu
   .wb-skills { display: flex; overflow-x: auto; }
   .wb-skill { width: auto; flex: none; }
 }
+
+.wb-others > summary { padding: 7px 9px; font-size: 12px; color: var(--muted); cursor: pointer; }
+
+.wb-publish { width: min(680px, calc(100vw - 40px)); max-height: calc(100vh - 60px); padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); font-size: 13px; overflow: auto; }
+.wb-publish::backdrop { background: rgb(0 0 0 / .4); }
+.wb-publish > header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--bg); font-size: 14px; }
+.wb-publish-body { display: grid; gap: 12px; padding: 14px 16px 4px; }
+.wb-publish-body > *, .wb-publish-files { min-width: 0; }
+.wb-publish p { margin: 0; overflow-wrap: anywhere; }
+.wb-publish > p { padding: 8px 16px 14px; min-height: 20px; }
+.wb-publish a { color: var(--accent-ink); font-weight: 600; }
+.wb-publish .ext-field, .wb-publish .ext-field :is(input, select, textarea) { font-size: 12.5px; }
+.wb-publish-issues { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; font-size: 12.5px; }
+.wb-publish-issues li { padding: 6px 9px; border-left: 2px solid var(--warn-line); background: var(--warn-bg); overflow-wrap: anywhere; }
+.wb-publish-issues li.block { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, var(--bg)); }
+.wb-publish-plan { margin: 0; padding-left: 18px; }
+.wb-publish-files { display: grid; gap: 5px; margin-top: 6px; }
+.wb-publish-files summary { cursor: pointer; font: 12px var(--mono); overflow-wrap: anywhere; }
+.wb-publish-files pre { max-height: 260px; overflow: auto; margin: 5px 0; padding: 9px; background: var(--soft); border: 1px solid var(--line); font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }

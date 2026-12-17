@@ -146,3 +146,14 @@ export function actionPrompt(skill: Pick<LiveSkill, 'name'>, action: LiveAction)
   const what = action.description.split('\n')[0]!.trim();
   return `用「${skill.name}」的 ${action.name}${what ? `：${what}` : ''}${required.length ? `（${required.join('，')}）` : ''}`;
 }
+
+/**
+ * 同一技能在多个 frame 里都失败时的说明。顶层的原因放最前：
+ * 按顶层写的技能在子 iframe 里多半报「找不到 iframe」，不能让它盖掉真正的原因。
+ */
+export function frameErrors(failures: Array<{ frameId: number; error: string }>): string {
+  const top = failures.find((f) => f.frameId === 0);
+  const rest = [...new Set(failures.filter((f) => f !== top).map((f) => f.error))].filter((e) => e !== top?.error);
+  if (!top) return rest.join('；');
+  return rest.length ? `${top.error}（以上是主页面的结果；在内嵌 iframe 里重试也失败：${rest.join('；')}）` : top.error;
+}

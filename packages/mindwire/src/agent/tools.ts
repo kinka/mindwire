@@ -3,6 +3,7 @@
 // 所以直接按技能展开（<page>__<skill>），不需要 PageWire 回环桥那种静态 list_tools / invoke 二元组。
 // pi 的一次运行内工具集固定，运行中途上线的页面靠固定的 page_call 兜底。
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
+import { unwrapArgs } from './args.ts';
 import type { PageHub } from './hub.ts';
 import type { ContentBlock, DomainInfo, InvokeResult, PageState, ToolDefinition } from '../core/wire.ts';
 
@@ -188,6 +189,10 @@ function metaTools(hub: PageHub, limit: number): AgentTool<any>[] {
       properties: { page: { type: 'string', description: 'page_list 返回的 page' }, tool: { type: 'string' }, args: { type: 'object' } },
     } as any,
     executionMode: 'sequential',
-    async execute(_id, params: any, signal) { return toResult(await hub.invoke(params.page, params.tool, params.args ?? {}, signal)); },
+    async execute(_id, params: any, signal) {
+      // args 的格式由技能声明，这里的 schema 校验不到，多包的一层也要拆
+      const schema = hub.get(params.page)?.tools?.tools.find((d) => d.name === params.tool)?.inputSchema as { required?: unknown } | undefined;
+      return toResult(await hub.invoke(params.page, params.tool, unwrapArgs(params.args ?? {}, schema?.required) as Record<string, unknown>, signal));
+    },
   }];
 }

@@ -13,6 +13,7 @@ import type { ExtStatus, PageSnapshot, StoredSkill } from '../shared/types.ts';
 import { findError, tryAnalyze, validRecords, withSkillId, type ActionInfo, type SkillAnalysis, type VerifiedMap } from '../shared/verify.ts';
 import { createSkillBuilderRun, type BuilderHost, type BuilderStep } from '../sidepanel/builder-agent.ts';
 import { loadSharedSettings } from '../sidepanel/llm-settings.ts';
+import { openPublish } from './publish-view.ts';
 import { countChunks, createView, goToNextChunk, goToPreviousChunk, newState, replaceCode, setCompare, setReadOnly } from './editor.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -182,6 +183,9 @@ button('btn-blank').addEventListener('click', () => create('blank'));
 
 function renderAll() { renderSkills(); renderBar(); renderAi(); renderActions(); renderMeta(); }
 
+/** 用户手动展开 / 收起过「其他页面的技能」；没动过按当前情况决定 */
+let othersOpen: boolean | undefined;
+
 function renderSkills() {
   const url = status.url;
   const matched = (s: StoredSkill) => !!url && matchesAny(url, s.matches);
@@ -193,12 +197,21 @@ function renderSkills() {
     btn.addEventListener('click', onClick);
     return btn;
   };
+  const item = (s: StoredSkill) => {
+    const d = docs.get(s.id);
+    return row(d, d?.meta.name || s.name, s.enabled ? '' : '已停用', () => { void openSkill(s.id); }, !!d && d === doc);
+  };
+  const sorted = [...skills].sort((a, b) => b.updatedAt - a.updatedAt);
+  const others = sorted.filter((s) => !matched(s));
+  const fold = el('details', 'wb-others');
+  fold.open = othersOpen ?? (!url || others.some((s) => !!doc && docs.get(s.id) === doc));
+  const summary = el('summary', '', `其他页面的技能（${others.length}）`);
+  summary.addEventListener('click', () => { othersOpen = !fold.open; });
+  fold.append(summary, ...others.map(item));
   $('skills').replaceChildren(
     ...fresh.map((d) => row(d, d.meta.name || '新技能', '新建', () => show(d), d === doc)),
-    ...[...skills].sort((a, b) => Number(matched(b)) - Number(matched(a)) || b.updatedAt - a.updatedAt).map((s) => {
-      const d = docs.get(s.id);
-      return row(d, d?.meta.name || s.name, [matched(s) ? '当前页' : '其他页面', ...(s.enabled ? [] : ['已停用'])].join(' · '), () => { void openSkill(s.id); }, !!d && d === doc);
-    }),
+    ...sorted.filter(matched).map(item),
+    ...(others.length ? [fold] : []),
   );
 }
 
@@ -207,6 +220,8 @@ function renderBar() {
   $('doc-title').textContent = d ? d.meta.name || '新技能' : '选择或新建一个技能';
   $('doc-state').textContent = !d ? '' : isDirty(d) ? '● 未保存' : d.saved ? '已保存' : '';
   button('btn-save').disabled = !d || !!d.abort || !isDirty(d);
+  button('btn-publish').disabled = !d?.saved || !!d.abort || isDirty(d);
+  button('btn-publish').title = d?.saved && isDirty(d) ? '先保存，再发布' : '向技能库提 PR，合并后别人就能安装';
   button('btn-export').disabled = !d || !codeOf(d).trim();
   const comparable = !!d && (d.compareWith !== null || (!!d.saved && codeOf(d) !== d.saved.code));
   button('btn-diff').disabled = !comparable;
@@ -452,6 +467,9 @@ button('btn-export').addEventListener('click', async () => {
   renderAi();
 });
 
+const publishDoc = (d: Doc | null) => { if (d?.saved && !isDirty(d)) void openPublish(d.saved, d.history[0]?.note ?? ''); };
+button('btn-publish').addEventListener('click', () => publishDoc(doc));
+
 async function save() {
   const d = doc;
   if (!d || d.abort || !isDirty(d)) return;
@@ -621,9 +639,15 @@ window.addEventListener('beforeunload', (e) => {
   if ([...docs.values(), ...fresh].some((d) => d.abort || isDirty(d))) e.preventDefault();
 });
 
-async function start(target: { skill?: string | null; create?: string | null }) {
+async function start(target: { skill?: string | null; create?: string | null; publish?: string | null }) {
   skills = await loadSkills();
-  if (target.skill) return openSkill(target.skill);
+  if (target.skill) {
+    await openSkill(target.skill);
+    if (target.publish) {
+      if (doc && isDirty(doc)) { doc.message = { text: '这个技能有没保存的改动，先保存再点「发布」。', error: true }; renderAi(); } else publishDoc(doc);
+    }
+    return;
+  }
   if (target.create) return create(target.create === 'generate' ? 'generate' : 'blank');
   const first = skills.find((s) => status.url && matchesAny(status.url, s.matches)) ?? skills[0];
   if (first) await openSkill(first.id); else create('generate');
@@ -632,5 +656,5 @@ async function start(target: { skill?: string | null; create?: string | null }) 
 void (async () => {
   verified = await loadVerified();
   await refreshTarget();
-  await start({ skill: query.get('skill'), create: query.get('create') });
+  await start({ skill: query.get('skill'), create: query.get('create'), publish: query.get('publish') });
 })();

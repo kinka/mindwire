@@ -394,4 +394,23 @@ describe('AgentRuntime', () => {
     expect(result).toMatchObject({ stalled: false, offers: [{ label: 'a', message: 'b' }] });
     expect(requests.length).toBeLessThanOrEqual(2);
   });
+
+  test('arguments wrapped in an extra params layer still run; a call that is really incomplete still fails', async () => {
+    const got: unknown[] = [];
+    const tool: any = { name: 'skill', label: 's', description: 'd', parameters: { type: 'object', required: ['action'], properties: { action: { type: 'string' }, params: { type: 'object' } } }, execute: async (_: string, a: unknown) => { got.push(a); return { content: [{ type: 'text', text: 'ok' }], details: {} }; } };
+    const call = (id: string, args: object) => ({ calls: [{ id, name: 'skill', arguments: args as any }] });
+    const { runtime } = setup([call('a', { params: { action: 'list', params: { page: 2 } } }), call('b', { params: { page: 2 } }), { text: '好了' }], undefined, { tools: () => [tool] });
+    await runtime.send('x');
+    expect(got).toEqual([{ action: 'list', params: { page: 2 } }]);
+    expect(runtime.messages.filter((m: any) => m.role === 'toolResult').map((m: any) => m.isError)).toEqual([false, true]);
+  });
+
+  test('page_call unwraps the skill arguments too', async () => {
+    const got: unknown[] = [];
+    const page: any = { key: 'erp', info: { instance: 'i', bizId: 'erp', url: 'https://biz.example/', title: 't' }, tools: { tools: [{ name: 'orders', description: 'd', inputSchema: { type: 'object', required: ['action'] } }] } };
+    const hub = { list: () => [page], get: () => page, listTools: async () => page.tools, invoke: async (_p: string, _t: string, a: unknown) => { got.push(a); return { data: 'ok' }; } } as any;
+    const { runtime } = setup([{ calls: [{ id: 'a', name: 'page_call', arguments: { page: 'erp', tool: 'orders', args: { params: { action: 'list' } } } }] }, { text: '好了' }], undefined, { hub });
+    await runtime.send('x');
+    expect(got).toEqual([{ action: 'list' }]);
+  });
 });

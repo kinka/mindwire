@@ -608,7 +608,7 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
  * 打开技能工作台（独立窗口，业务页面留在前台）。已经开着就让它切过去。
  * 「不记住 Key」时 Key 只在本窗口的 sessionStorage，经 storage.session（只在内存、仅扩展页面可读）交给工作台。
  */
-async function openWorkbench(target: { skill?: string; create?: 'blank' | 'generate' }) {
+async function openWorkbench(target: { skill?: string; create?: 'blank' | 'generate'; publish?: '1' }) {
   await shareSettings(llmSettings);
   const tabId = scopedTabId ?? currentStatus.tabId;
   const resp = await chrome.runtime.sendMessage({ type: 'mw-ext:workbench-open', tabId, ...target }).catch(() => null);
@@ -635,6 +635,7 @@ $('btn-export-copy').addEventListener('click', async () => {
 });
 $('btn-export-close').addEventListener('click', () => { $('export-box').hidden = true; });
 
+let othersOpen = false;
 async function renderSkillsList() {
   const listEl = $('skills-list');
   const skills = await loadSkills();
@@ -644,14 +645,10 @@ async function renderSkillsList() {
   }
 
   const url = currentStatus.url;
-  const sorted = [...skills].sort((a, b) => {
-    const am = url && matchesAny(url, a.matches) ? 1 : 0;
-    const bm = url && matchesAny(url, b.matches) ? 1 : 0;
-    return bm - am || b.updatedAt - a.updatedAt;
-  });
-
-  listEl.replaceChildren(...sorted.map((skill) => {
-    const matched = !!(url && matchesAny(url, skill.matches));
+  const isMatched = (s: StoredSkill) => !!url && matchesAny(url, s.matches);
+  const sorted = [...skills].sort((a, b) => b.updatedAt - a.updatedAt);
+  const cardOf = (skill: StoredSkill) => {
+    const matched = isMatched(skill);
     const card = document.createElement('div');
     card.className = `ext-item${matched ? ' matched' : ''}`;
 
@@ -659,7 +656,7 @@ async function renderSkillsList() {
     head.className = 'ext-item-head';
     const title = document.createElement('span');
     title.className = 'ext-item-title';
-    title.textContent = `${skill.name}${matched ? ' · 当前页' : ''}`;
+    title.textContent = `${skill.name}`;
 
     const toggle = document.createElement('label');
     toggle.className = 'ext-check';
@@ -702,6 +699,10 @@ async function renderSkillsList() {
       $('export-box').hidden = false;
     });
 
+    const pubBtn = document.createElement('button');
+    pubBtn.type = 'button'; pubBtn.className = 'ext-btn'; pubBtn.textContent = '发布'; pubBtn.title = '向技能库提 PR，合并后别人就能安装';
+    pubBtn.addEventListener('click', () => { void openWorkbench({ skill: skill.id, publish: '1' }); });
+
     const delBtn = document.createElement('button');
     delBtn.type = 'button'; delBtn.className = 'ext-btn ext-btn-danger'; delBtn.textContent = '删除';
     delBtn.addEventListener('click', async () => {
@@ -711,10 +712,35 @@ async function renderSkillsList() {
       await renderSkillsList();
     });
 
-    actions.append(editBtn, expBtn, delBtn);
+    actions.append(editBtn, expBtn, pubBtn, delBtn);
     card.append(head, desc, meta, tools, actions);
     return card;
-  }));
+  };
+
+  // 只展示当前页面能用的；其他的收起来，需要管理时再展开
+  const here = sorted.filter(isMatched);
+  const others = sorted.filter((s) => !isMatched(s));
+  const nodes: HTMLElement[] = here.map(cardOf);
+  if (!here.length) {
+    const hint = document.createElement('p');
+    hint.className = 'ext-muted';
+    hint.textContent = '当前页面还没有技能。可以点上方「AI 生成当前页技能」，或去「共享市场」看看。';
+    nodes.push(hint);
+  }
+  if (others.length) {
+    const fold = document.createElement('details');
+    fold.className = 'ext-others';
+    fold.open = othersOpen;
+    fold.addEventListener('toggle', () => { othersOpen = fold.open; });
+    const summary = document.createElement('summary');
+    summary.textContent = `其他页面的技能（${others.length}）`;
+    const list = document.createElement('div');
+    list.className = 'ext-list';
+    list.append(...others.map(cardOf));
+    fold.append(summary, list);
+    nodes.push(fold);
+  }
+  listEl.replaceChildren(...nodes);
 }
 
 // ---------- 共享技能市场（GitHub / Raw URL） ----------

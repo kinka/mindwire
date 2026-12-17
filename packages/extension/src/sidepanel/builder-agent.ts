@@ -6,7 +6,7 @@
 //   → 报错或结果为空时自动修正
 //   → 调用 finish_skill 提交；修改已有技能时，先过回归检查（见 shared/verify.ts），不通过就退回继续改。
 import { Agent, type AgentMessage, type AgentTool, type AgentToolResult } from '@earendil-works/pi-agent-core';
-import { models, recoverStalled, type Settings } from '@kinka/mindwire/runtime';
+import { models, recoverStalled, withUnwrap, type Settings } from '@kinka/mindwire/runtime';
 import { extractGeneratedCode } from '../shared/generator.ts';
 import type { PageSnapshot } from '../shared/types.ts';
 import { analyzeSkill, checkRegression, reportText, tryAnalyze, validRecords, type TestOutcome, type VerifiedMap } from '../shared/verify.ts';
@@ -441,7 +441,7 @@ export function createSkillBuilderRun(options: BuilderRunOptions) {
       systemPrompt: BUILDER_SYSTEM_PROMPT,
       model: models.model(options.settings),
       thinkingLevel: options.settings.thinking,
-      tools,
+      tools: tools.map(withUnwrap),
       messages: [],
     },
     toolExecution: 'sequential',

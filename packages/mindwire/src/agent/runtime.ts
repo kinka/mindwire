@@ -4,6 +4,7 @@
 // - 连续两次输出超限就停（LengthGuard）；运行中发来的消息作为补充插进下一步（steer），没来得及处理的交还给界面；
 // - 每条消息结束就落盘（面板模式下业务页一跳转，智能体 iframe 随时可能被卸载）；打开会话时补齐被打断的工具调用；
 // - 模型请求失败可以重试；上下文太长可以整理成摘要，另存为新会话。
+import { withUnwrap } from './args.ts';
 import { dropStalled, isStalled, recoverStalled } from './stall.ts';
 import { Agent, type AgentEvent, type AgentMessage, type AgentTool, type StreamFn } from '@earendil-works/pi-agent-core';
 import { summaryTranscript, titleOf } from './context.ts';
@@ -159,7 +160,7 @@ export class AgentRuntime<S extends models.Settings = models.Settings> {
     ]);
     this.agent.state.model = models.model(s, this.options.relayUrl);
     this.agent.state.thinkingLevel = s.thinking;
-    this.agent.state.tools = [...own, ...extra, ...page, ...(offers ? [offerTool((o) => { this.offered = o; }, typeof offers === 'string' ? offers : undefined)] : [])];
+    this.agent.state.tools = [...own, ...extra, ...page, ...(offers ? [offerTool((o) => { this.offered = o; }, typeof offers === 'string' ? offers : undefined)] : [])].map(withUnwrap);
     this.agent.state.systemPrompt = systemPromptOf(this.profile, this.context()) + (this.options.prompt?.(this.context()) ?? '');
     this.agent.sessionId = this.session.id;
   }

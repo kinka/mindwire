@@ -6,7 +6,29 @@ import type { RegistryManifest, RegistrySkillItem } from './types.ts';
 const GH_SPEC_RE = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)(?:@([A-Za-z0-9_./-]+))?$/;
 const GITLAB_TREE_RE = /^\/(.+?)\/-\/(?:tree|blob)\/([^/]+)(?:\/.*)?$/;
 const GITLAB_RAW_RE = /^\/(.+?)\/-\/raw\/([^/]+)\/(.+)$/;
-const CODE_PLATFORM_RE = /^\/[^/]+\/_code\/(.+?)(?:\/-\/(?:code|tree|blob)(?:\/([^/]+))?)?$/;
+const CODE_PLATFORM_RE = /^\/([^/]+)\/_code\/(.+?)(?:\/-(?:\/(.*))?)?$/;
+
+export type CodeRepo = { /** 地址里 _code 前面那段 */ space: string; project: string; branch: string; /** registry.json 在仓库里的路径 */ path: string };
+/**
+ * Gitee 企业版的仓库地址，从浏览器地址栏复制哪种都认：仓库首页、分支或目录页、registry.json 的文件页，
+ * 以及手写的「仓库地址/registry.json」（它返回的是网页外壳，不是文件内容）。不是这种地址返回 null。
+ */
+export function codeRepoOf(url: URL): CodeRepo | null {
+  const m = CODE_PLATFORM_RE.exec(url.pathname.replace(/\/+$/, ''));
+  if (!m) return null;
+  let project = decodeURIComponent(m[2]!);
+  let path = url.searchParams.get('path') ?? '';
+  if (m[3] === undefined && project.endsWith('.json')) {
+    path = project.slice(project.lastIndexOf('/') + 1);
+    project = project.slice(0, -path.length - 1);
+  }
+  const ref = /^(?:code|tree|blob)\/([^/]+)/.exec(m[3] ?? '')?.[1];
+  return {
+    space: decodeURIComponent(m[1]!), project: project.replace(/\.git$/i, ''),
+    branch: ref ? decodeURIComponent(ref).replace(/^heads\//, '') : 'master',
+    path: path.endsWith('.json') ? path.replace(/^\/+/, '') : 'registry.json',
+  };
+}
 
 /**
  * 把仓库规格解析为 registry.json 的原始 URL：
@@ -14,6 +36,7 @@ const CODE_PLATFORM_RE = /^\/[^/]+\/_code\/(.+?)(?:\/-\/(?:code|tree|blob)(?:\/(
  * - "owner/repo@branch" → https://raw.githubusercontent.com/owner/repo/branch/registry.json
  * - "https://gitlab.example.com/group/repo" → https://gitlab.example.com/group/repo/-/raw/main/registry.json
  * - "https://gitlab.example.com/group/repo/-/tree/master" → https://gitlab.example.com/group/repo/-/raw/master/registry.json
+ * - "https://code.example.com/<空间>/_code/group/repo" → 该平台读取文件的接口（见 codeRepoOf）
  * - "https://.../registry.json" → 原样返回
  */
 export function resolveRegistryUrl(spec: string): string {
@@ -21,16 +44,11 @@ export function resolveRegistryUrl(spec: string): string {
   if (/^https?:\/\//i.test(trimmed)) {
     const u = new URL(trimmed);
     const pathname = u.pathname.replace(/\/+$/, '');
-    if (pathname.endsWith('.json')) return u.href;
-
-    // 企业代码平台路径（/<ns>/_code/<group>/<repo>/-/code）
-    const codeMatch = CODE_PLATFORM_RE.exec(pathname);
-    if (codeMatch) {
-      const repoPath = codeMatch[1]!.replace(/\.git$/i, '');
-      const rawRef = codeMatch[2] ? decodeURIComponent(codeMatch[2]) : 'master';
-      const branch = rawRef.replace(/^heads\//, '');
-      return `${u.origin}/api/code/api/${repoPath}/-/heads%2F${encodeURIComponent(branch)}/blobs?path=registry.json`;
+    const code = codeRepoOf(u);
+    if (code) {
+      return `${u.origin}/api/code/api/${code.project}/-/heads%2F${encodeURIComponent(code.branch)}/blobs?path=${encodeURIComponent(code.path)}`;
     }
+    if (pathname.endsWith('.json')) return u.href;
 
     // GitLab 网页地址（/-/tree/<branch> 或 /-/blob/<branch>/...）
     const treeMatch = GITLAB_TREE_RE.exec(pathname);
@@ -63,7 +81,8 @@ export function resolveSkillEntryUrl(registryUrl: string, entry: string): string
   const u = new URL(registryUrl);
   if (u.pathname.endsWith('/blobs') && u.searchParams.has('path')) {
     const next = new URL(u.href);
-    next.searchParams.set('path', cleanEntry.replace(/^\/+/, ''));
+    // 入口相对 registry.json 所在目录
+    next.searchParams.set('path', decodeURIComponent(new URL(cleanEntry.replace(/^\/+/, ''), `http://x/${u.searchParams.get('path')}`).pathname.slice(1)));
     return next.href;
   }
   return new URL(cleanEntry, registryUrl).href;
@@ -143,6 +162,13 @@ export type FetchRegistryOptions = {
   fetcher?: typeof fetch;
 };
 
+/** 读文件却拿到网页：地址不是文件直链，或者被带到了登录页。 */
+function rejectHtml(text: string, url: string): void {
+  if (/^\s*<(?:!doctype|html|head|\?xml)/i.test(text)) {
+    throw new Error(`拿到的是网页，不是文件内容。请先在浏览器里登录 ${new URL(url).host}；已经登录的话，检查技能库地址，可以直接复制仓库首页的地址`);
+  }
+}
+
 /** 兼容直接返回纯文本或返回 `{ raw_content: string }` 包裹体的代码平台接口。 */
 function unwrapRawText(text: string): string {
   const trimmed = text.trim();
@@ -155,15 +181,17 @@ function unwrapRawText(text: string): string {
   return text;
 }
 
-export async function fetchRegistry(spec: string, options: FetchRegistryOptions = {}): Promise<{ url: string; manifest: RegistryManifest }> {
+export async function fetchRegistry(spec: string, options: FetchRegistryOptions = {}): Promise<{ url: string; manifest: RegistryManifest; text: string }> {
   const fetcher = options.fetcher ?? fetch;
   const rawUrl = resolveRegistryUrl(spec);
   const req = toAuthenticatedRequest(rawUrl, options.token);
   const res = await fetcher(req.url, req.init);
   if (!res.ok) throw new Error(`拉取技能库失败 (${res.status}): ${rawUrl}`);
   const text = unwrapRawText(await res.text());
-  const data = JSON.parse(text);
-  return { url: rawUrl, manifest: parseRegistryManifest(data) };
+  rejectHtml(text, rawUrl);
+  let data: unknown;
+  try { data = JSON.parse(text); } catch (err) { throw new Error(`registry.json 不是有效的 JSON：${(err as Error).message}`); }
+  return { url: rawUrl, manifest: parseRegistryManifest(data), text };
 }
 
 export async function fetchSkillCode(registryUrl: string, entry: string, options: FetchRegistryOptions = {}): Promise<string> {
@@ -172,5 +200,7 @@ export async function fetchSkillCode(registryUrl: string, entry: string, options
   const req = toAuthenticatedRequest(rawUrl, options.token);
   const res = await fetcher(req.url, req.init);
   if (!res.ok) throw new Error(`拉取技能源码失败 (${res.status}): ${rawUrl}`);
-  return unwrapRawText(await res.text());
+  const code = unwrapRawText(await res.text());
+  rejectHtml(code, rawUrl);
+  return code;
 }

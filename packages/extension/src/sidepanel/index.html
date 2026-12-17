@@ -78,10 +78,10 @@
 
       <section id="pane-market" class="ext-pane">
         <div class="ext-card">
-          <strong>共享技能仓库（GitHub / 内部 GitLab / Raw URL）</strong>
-          <p class="ext-muted">用户主动拉取并审查源码后才会安装。支持 <code>owner/repo@branch</code>、内部 GitLab 仓库地址（如 <code>https://gitlab.company.com/team/skills/-/tree/master</code>）或 <code>registry.json</code> 地址。</p>
+          <strong>共享技能仓库（GitHub / 内部 GitLab / Gitee 企业版 / Raw URL）</strong>
+          <p class="ext-muted">用户主动拉取并审查源码后才会安装。支持 <code>owner/repo@branch</code>、内部 GitLab 仓库地址（如 <code>https://gitlab.company.com/team/skills/-/tree/master</code>）、Gitee 企业版仓库页面的地址，或 <code>registry.json</code> 地址。</p>
           <div class="ext-row">
-            <input type="text" id="source-input" placeholder="GitHub 简写或内部 GitLab 仓库 URL" style="flex:1">
+            <input type="text" id="source-input" placeholder="GitHub 简写，或内部代码平台的仓库地址" style="flex:1">
             <button type="button" id="btn-add-source" class="ext-btn">添加仓库</button>
             <button type="button" id="btn-fetch-market" class="ext-btn ext-btn-primary">拉取列表</button>
           </div>

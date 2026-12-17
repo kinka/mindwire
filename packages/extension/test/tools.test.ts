@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { SkillDefinition } from '@kinka/mindwire/core';
-import { actionPrompt, describeLiveSkill, mergeLiveSkills, mergeToolLists, pageScenes, sendsDirectly, type LiveSkill } from '../src/shared/tools.ts';
+import { frameErrors, actionPrompt, describeLiveSkill, mergeLiveSkills, mergeToolLists, pageScenes, sendsDirectly, type LiveSkill } from '../src/shared/tools.ts';
 
 const ok = () => ({ ok: true });
 const orders: SkillDefinition = {
@@ -74,4 +74,13 @@ describe('使用场景', () => {
     expect(s.scenes).toEqual([{ label: '查', prompt: '查【订单号】' }]);
     expect(sendsDirectly(s.scenes![0]!)).toBe(false);
   });
+});
+
+test('多个 frame 都失败时，主页面的原因不会被子 iframe 的盖掉', () => {
+  const top = { frameId: 0, error: '没有找到题目' };
+  expect(frameErrors([top])).toBe('没有找到题目');
+  expect(frameErrors([top, { frameId: 5, error: '没有找到题目' }])).toBe('没有找到题目');
+  expect(frameErrors([top, { frameId: 5, error: '没有 #container' }])).toMatch(/^没有找到题目（.*内嵌 iframe.*没有 #container/);
+  expect(frameErrors([{ frameId: 5, error: 'x' }])).toBe('x');
+  expect(frameErrors([])).toBe('');
 });

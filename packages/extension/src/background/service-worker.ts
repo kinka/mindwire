@@ -5,7 +5,7 @@
 import { toFactoryBody, wrapSkillForUserScript } from '../shared/codegen.ts';
 import { matchesAny } from '../shared/match.ts';
 import { loadSkills } from '../shared/storage.ts';
-import { mergeLiveSkills, mergeToolLists, type LiveSkill, type ToolList } from '../shared/tools.ts';
+import { frameErrors, mergeLiveSkills, mergeToolLists, type LiveSkill, type ToolList } from '../shared/tools.ts';
 import type { ExtStatus, StoredSkill } from '../shared/types.ts';
 
 const BRIDGE_SCRIPT_ID = 'mw-ext-bridge';
@@ -451,17 +451,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         });
         // 逐个 frame 调用，成功就停：同一技能可能同时加载在顶层和子 frame，并发会让动作执行多次。
         // 只有读取动作失败才换下一个 frame，其他动作失败时可能已经生效，不能换地方重做。
-        let error = `技能 ${tool} 没有加载到当前页面，请刷新页面后重试`;
+        const failures: Array<{ frameId: number; error: string }> = [];
         for (const { frameId, action } of holders) {
-          if (cancelledCalls.has(callId)) { error = '已取消'; break; }
+          if (cancelledCalls.has(callId)) { sendResponse({ ok: false, error: '已取消' }); return; }
           const resp = await sendFrameMessage<{ ok?: boolean; result?: unknown; error?: string; timedOut?: boolean }>(
             tabId, frameId, { type: 'mw-ext:invoke', callId, tool, args: msg.args, approved: !!msg.approved },
           );
           if (resp?.ok) { sendResponse(resp); return; }
-          error = resp?.error || '页面在执行过程中刷新或跳转了，没有拿到结果。如果是写入操作，先核实是否已生效，不要直接重试';
+          failures.push({ frameId, error: resp?.error || '页面在执行过程中刷新或跳转了，没有拿到结果。如果是写入操作，先核实是否已生效，不要直接重试' });
           if (resp?.timedOut || (action && action.sideEffect !== 'none')) break;
         }
-        sendResponse({ ok: false, error });
+        sendResponse({ ok: false, error: frameErrors(failures) || `技能 ${tool} 没有加载到当前页面，请刷新页面后重试` });
       } catch (err) {
         sendResponse({ ok: false, error: (err as Error).message });
       }
