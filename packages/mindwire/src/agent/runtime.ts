@@ -5,7 +5,7 @@
 // - 每条消息结束就落盘（面板模式下业务页一跳转，智能体 iframe 随时可能被卸载）；打开会话时补齐被打断的工具调用；
 // - 模型请求失败可以重试；上下文太长可以整理成摘要，另存为新会话。
 import { withUnwrap } from './args.ts';
-import { dropStalled, isStalled, recoverStalled } from './stall.ts';
+import { dropStalled, isStalled, promiseNudge, promisesAction, recoverStalled } from './stall.ts';
 import { Agent, type AgentEvent, type AgentMessage, type AgentTool, type StreamFn } from '@earendil-works/pi-agent-core';
 import { summaryTranscript, titleOf } from './context.ts';
 import type { PageHub } from './hub.ts';
@@ -65,12 +65,16 @@ export type RunResult = {
   failed: boolean;
   /** 模型中断：没有正文也没发出调用，自动重发后仍然如此，可以 retry() */
   stalled: boolean;
+  /** 模型说了马上要做某个操作却没有发出调用，提醒过一次仍然如此 */
+  unkept: boolean;
 };
 
 export type RuntimeEvent =
   | { type: 'run_start'; message?: AgentMessage }
   | ({ type: 'run_end' } & RunResult)
   | { type: 'steer'; message: AgentMessage }
+  /** 模型说了没做，自动提醒了它一次 */
+  | { type: 'nudge'; message: AgentMessage }
   | { type: 'saved'; session: store.Session }
   | { type: 'save_error'; error: Error }
   /** 别的标签页也在写这段会话，这里的新内容另存成了 to */
@@ -135,6 +139,9 @@ export class AgentRuntime<S extends models.Settings = models.Settings> {
   get failed() { return failedLast(this.agent.state.messages); }
   /** 最后一次回复是空的（见 stall.ts），可以重试。给过下一步按钮的不算 */
   get stalled() { return isStalled(this.agent.state.messages.at(-1)) && !this.offers().length; }
+
+  /** 最后一次回复说了要做却没做（见 stall.ts）。给过下一步按钮的是在等用户选，不算 */
+  private get unkept() { return !!this.agent.state.tools.length && !this.offered.length && !this.lengthGuard.stopped && promisesAction(this.agent.state.messages.at(-1)); }
 
   subscribe(listener: (event: AgentEvent) => void) { return this.agent.subscribe(listener); }
   /** 运行时自己的事件：运行开始/结束、保存、分叉、换会话、整理进度。 */
@@ -214,6 +221,12 @@ export class AgentRuntime<S extends models.Settings = models.Settings> {
       await this.prepare();
       if (message) await this.agent.prompt(this.withPageContext(message)); else await this.agent.continue();
       await recoverStalled(this.agent, () => !this.stalled);
+      if (this.unkept) {
+        const reminder = promiseNudge();
+        this.emit({ type: 'nudge', message: reminder });
+        await this.agent.prompt(reminder);
+        await recoverStalled(this.agent, () => !this.stalled);
+      }
     } catch (e) {
       error = e instanceof Error ? e : new Error(String(e));
     } finally {
@@ -223,7 +236,7 @@ export class AgentRuntime<S extends models.Settings = models.Settings> {
     const unprocessed = [...this.queued];
     this.queued.clear();
     this.persist();
-    const result: RunResult = { error, offers: this.offered, unprocessed, lengthStopped: this.lengthGuard.stopped, failed: this.failed, stalled: this.stalled };
+    const result: RunResult = { error, offers: this.offered, unprocessed, lengthStopped: this.lengthGuard.stopped, failed: this.failed, stalled: this.stalled, unkept: this.unkept };
     this.emit({ type: 'run_end', ...result });
     return result;
   }

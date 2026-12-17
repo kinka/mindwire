@@ -493,6 +493,7 @@ export class ChatPanel<S extends Settings = Settings> {
         this.stopping = false; this.retire('.mw-retry'); this.resume.bar.hidden = true;
         this.setBusy(true, t('运行中', 'Running'));
         break;
+      case 'nudge': this.userBubble(event.message); this.bubble = null; this.thinking = null; this.wait(t('等待模型响应', 'Waiting for the model')); break;
       case 'run_end': this.ended(event); break;
       case 'saved': this.setSync(t(`对话已保存 · ${clock(Date.now())}`, `Saved · ${clock(Date.now())}`)); break;
       case 'save_error': this.setSync(t(`对话保存失败：${event.error.message}`, `Could not save: ${event.error.message}`), true); break;
@@ -521,6 +522,7 @@ export class ChatPanel<S extends Settings = Settings> {
     if (result.offers.length) this.showOffers(result.offers);
     if (result.failed) this.offerRetry();
     else if (result.stalled && !result.error && !this.stopping) this.offerContinue();
+    else if (result.unkept && !result.error && !this.stopping) this.notice(t('模型说了要继续，但没有真正执行，提醒后还是这样。任务可能还没做完，可以发一句「继续」；经常出现的话，建议换一个工具调用更稳定的模型。', 'The model said it would go on but never made the call, even after a reminder. The task may be unfinished: send "continue". If this keeps happening, try a model with more reliable tool calling.'), true);
     if (!this.history.hidden) void this.renderHistory();
     this.scroll();
   }

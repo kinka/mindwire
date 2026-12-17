@@ -272,7 +272,7 @@ export const WAIT_RULES = `## 长时间任务
 - 动作说明里写了「完成通知」的，用 mode=event；
 - 没有通知、但有读取状态的动作，用 mode=check；
 - 只是隔一段时间再做，用 mode=timer，要重复就给 times。
-等待只在侧边栏开着时有效。登记后本轮就结束，所以需要告诉用户的话放在调用之前说。`;
+等待只在侧边栏开着时有效。登记后本轮就结束，所以要告诉用户的话和 wait_for 调用放在同一次回复里。只说「我会等待」没有用：没有真正调用 wait_for，就不会有人唤醒你。`;
 
 export function waitTools(waiter: Waiter, skills: () => LiveSkill[]): AgentTool<any>[] {
   const text = (t: string, terminate = false) => ({ content: [{ type: 'text' as const, text: t }], details: {}, ...(terminate ? { terminate } : {}) });

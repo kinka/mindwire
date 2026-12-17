@@ -1,3 +1,4 @@
+import { promisesAction } from '../src/agent/stall.ts';
 import { describe, expect, test } from 'bun:test';
 import type { AgentMessage, StreamFn } from '@earendil-works/pi-agent-core';
 import { createAssistantMessageEventStream, type AssistantMessage, type Context } from '@earendil-works/pi-ai';
@@ -412,5 +413,35 @@ describe('AgentRuntime', () => {
     const { runtime } = setup([{ calls: [{ id: 'a', name: 'page_call', arguments: { page: 'erp', tool: 'orders', args: { params: { action: 'list' } } } }] }, { text: '好了' }], undefined, { hub });
     await runtime.send('x');
     expect(got).toEqual([{ action: 'list' }]);
+  });
+
+  const promise = { text: '视频已经开始播放。\n\n我现在登记一个等待，收到完成通知后再继续（到时如果停在下一节，我会接着做）。' };
+
+  test('announcing an action without calling it gets one reminder; the reply stays', async () => {
+    const { extra, runs } = withLook();
+    const { runtime, events } = setup([promise, look('a'), { text: '看完了。' }], undefined, extra);
+    const result = await runtime.run({ role: 'user', content: 'x', timestamp: 0 } as AgentMessage);
+    expect(result).toMatchObject({ unkept: false, stalled: false });
+    expect(runs()).toBe(1);
+    expect(events.filter((e) => e === 'nudge')).toHaveLength(1);
+    expect(runtime.messages.map((m: any) => m.role)).toEqual(['user', 'assistant', 'user', 'assistant', 'toolResult', 'assistant']);
+  });
+
+  test('a model that keeps announcing is reminded once, then reported', async () => {
+    const { extra } = withLook();
+    const { runtime, requests } = setup([promise, promise, { text: '不该到这里' }], undefined, extra);
+    const result = await runtime.run({ role: 'user', content: 'x', timestamp: 0 } as AgentMessage);
+    expect(result.unkept).toBe(true);
+    expect(requests).toHaveLength(2);
+  });
+
+  test('promisesAction: only a last sentence that says "I am doing it now"', () => {
+    const says = (text: string, extra: object = {}) => promisesAction({ role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text }], ...extra });
+    for (const text of ['好的。我现在登记一个等待，完成后告诉你。', '接下来我去读取订单列表：', '我先查看当前状态', "Done.\n\nI'll now check the status.", 'Let me open the page.']) expect([text, says(text)]).toEqual([text, true]);
+    for (const text of [
+      '已经登记等待，完成后会自动继续。', '我先读取了列表，共 3 条。\n\n以上就是全部结果。', '需要的话我现在就去提交。', '要我现在提交吗？', '我先等待你的确认。',
+      '如果没问题，我接下来会提交。', '你现在可以查看结果。', '现在查看订单列表即可。', 'Let me know if you need more.', "I'll now wait for your reply.", '',
+    ]) expect([text, says(text)]).toEqual([text, false]);
+    expect(says('我现在登记等待', { stopReason: 'aborted' })).toBe(false);
   });
 });
