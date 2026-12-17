@@ -17,3 +17,24 @@ export async function loadSharedSettings(): Promise<Settings> {
   if (!settings.apiKey) settings.apiKey = String((await chrome.storage.session.get(SESSION_KEY))[SESSION_KEY] ?? '');
   return settings;
 }
+
+/**
+ * 工作台自己的模型：
+ * follow 跟随对话；same 用对话的接口和 Key，只换模型；own 接口、Key、模型都单独设置。
+ */
+export type WorkbenchSettings = Settings & { mode: 'follow' | 'same' | 'own' };
+
+export const workbenchSettings = models.settingsStore<WorkbenchSettings>({
+  key: 'mindwire.ext.workbench.llm.settings',
+  secrets: { apiKey: 'mindwire.ext.workbench.llm.key' },
+  defaults: { ...models.defaults, remember: true, mode: 'follow' },
+});
+
+/** 工作台实际使用的设置。same 的接口和 Key 每次取对话当前的，对话里换了 Key 这边不用再改。 */
+export function resolveWorkbench(chat: Settings, own: WorkbenchSettings): Settings {
+  if (own.mode === 'follow') return chat;
+  const { mode, ...settings } = own;
+  if (mode === 'own') return settings;
+  const { api, model, thinking, vision } = own;
+  return { ...chat, api, model, thinking, vision };
+}

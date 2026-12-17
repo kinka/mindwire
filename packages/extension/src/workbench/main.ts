@@ -12,7 +12,7 @@ import { EFFECT_LABEL, type LiveSkill } from '../shared/tools.ts';
 import type { ExtStatus, PageSnapshot, StoredSkill } from '../shared/types.ts';
 import { findError, tryAnalyze, validRecords, withSkillId, type ActionInfo, type SkillAnalysis, type VerifiedMap } from '../shared/verify.ts';
 import { createSkillBuilderRun, type BuilderHost, type BuilderStep } from '../sidepanel/builder-agent.ts';
-import { loadSharedSettings } from '../sidepanel/llm-settings.ts';
+import { loadWorkbenchModel, modelLabel, openModelSettings } from './model-view.ts';
 import { openPublish } from './publish-view.ts';
 import { countChunks, createView, goToNextChunk, goToPreviousChunk, newState, replaceCode, setCompare, setReadOnly } from './editor.ts';
 
@@ -522,9 +522,9 @@ async function runAi() {
   if (!generate && !instruction) return fail('先写一下想怎么改');
   const denied = await ensureGranted();
   if (denied) return fail(denied);
-  const settings = await loadSharedSettings();
+  const settings = await loadWorkbenchModel();
   const problem = models.problems(settings)[0];
-  if (problem) return fail(`请先在侧边栏「对话」右上角配置模型（${problem}）`);
+  if (problem) return fail(`还没有可用的模型（${problem}）。点下方的「模型」单独设置，或在侧边栏「对话」右上角配置。`);
 
   d.log = [];
   d.message = { text: '' };
@@ -575,6 +575,12 @@ async function runAi() {
     if (d === doc) { if (d.compareWith !== null) goToNextChunk(view); renderAll(); } else renderSkills();
   }
 }
+
+const renderModel = async () => { button('btn-model').textContent = await modelLabel(); };
+button('btn-model').addEventListener('click', () => { void openModelSettings(() => { void renderModel(); }); });
+// 侧边栏里换了对话模型，这里跟着更新
+window.addEventListener('storage', (e) => { if (e.key?.startsWith('mindwire.ext.')) void renderModel(); });
+void renderModel();
 
 button('btn-scenes').addEventListener('click', () => {
   if (!doc || doc.abort) return;

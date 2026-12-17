@@ -117,3 +117,12 @@ button:focus-visible, summary:focus-visible, select:focus-visible, textarea:focu
 .wb-publish-files { display: grid; gap: 5px; margin-top: 6px; }
 .wb-publish-files summary { cursor: pointer; font: 12px var(--mono); overflow-wrap: anywhere; }
 .wb-publish-files pre { max-height: 260px; overflow: auto; margin: 5px 0; padding: 9px; background: var(--soft); border: 1px solid var(--line); font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.wb-model-btn { justify-self: start; max-width: 100%; border: 0; padding: 2px 0; background: none; color: var(--muted); font: 600 12px/1.4 inherit; font-family: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.wb-model-btn:hover { color: var(--fg); text-decoration: underline; }
+.wb-model { width: min(480px, calc(100vw - 40px)); }
+.wb-model-fields { display: grid; gap: 12px; }
+.wb-model-fields[hidden] { display: none; }
+.wb-model .ext-row { align-items: end; gap: 14px; }
+.wb-check { display: flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 6px 0; }
+.wb-model .mw-secret { -webkit-text-security: disc; }
