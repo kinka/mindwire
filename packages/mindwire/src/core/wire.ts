@@ -45,6 +45,8 @@ export type ExecutorContext = {
   signal: AbortSignal;
   /** 调用方截止时间（Unix 毫秒），过了就不再发起新的写请求。 */
   deadline: number;
+  /** 技能的 ctx.notify：动作返回之后的主动通知。不给就忽略 */
+  notify?(tool: string, event: string, data?: unknown): void;
   /** 只有调用方（agent 窗口）能审批；页面脚本伪造不出确认。 */
   confirm(spec: ConfirmSpec): Promise<ConfirmOutcome>;
   /** 这次调用的 id（协议里的 call id）。 */

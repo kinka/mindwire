@@ -13,6 +13,8 @@ declare global {
 
 if (!globalThis.__mwExtBridgeLoaded) {
   globalThis.__mwExtBridgeLoaded = true;
+  // 每次页面加载只会走到这里一次：告诉侧边栏页面是新的，页面里原来在跑的任务已经没了
+  if (window.top === window) chrome.runtime.sendMessage({ type: 'mw-ext:page-loaded' }).catch(() => {});
 
   type PendingCall = {
     resolve: (v: unknown) => void;
@@ -38,6 +40,13 @@ if (!globalThis.__mwExtBridgeLoaded) {
 
     if (msg.type === 'skills_changed') {
       chrome.runtime.sendMessage({ type: 'mw-ext:skills-changed', count: msg.count }).catch(() => {});
+      return;
+    }
+
+    if (msg.type === 'skill_event') {
+      chrome.runtime.sendMessage({
+        type: 'mw-ext:skill-event', skill: String(msg.skill), event: String(msg.event), ...(typeof msg.data === 'string' ? { data: msg.data.slice(0, 2_000) } : {}),
+      }).catch(() => {});
       return;
     }
 

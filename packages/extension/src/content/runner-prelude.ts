@@ -113,6 +113,12 @@ if (!globalThis.__mwExtPreludeLoaded) {
     globalThis.__mwExtPending = [];
   }
 
+  const notify = (skill: string, event: string, data?: unknown) => {
+    let json: string | undefined;
+    try { json = data === undefined ? undefined : JSON.stringify(data)?.slice(0, 2_000); } catch { /* 带不走的数据就不带 */ }
+    window.postMessage({ channel: BRIDGE_CHANNEL, from: 'runner', type: 'skill_event', skill, event: String(event), data: json }, '*');
+  };
+
   /** 在途调用：reqId → 中止器 */
   const running = new Map<string, AbortController>();
 
@@ -154,6 +160,7 @@ if (!globalThis.__mwExtPreludeLoaded) {
       signal: controller.signal,
       deadline: Date.now() + INVOKE_TIMEOUT_MS - 5_000,
       callId: reqId,
+      notify,
       confirm: async (spec: ConfirmSpec): Promise<ConfirmOutcome> => {
         if (msg.approved) return 'confirmed';
         const outcome = await requestConfirm(spec, reqId, controller.signal);

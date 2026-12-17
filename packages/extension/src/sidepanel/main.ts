@@ -15,6 +15,7 @@ import { actionPrompt, pageScenes, sendsDirectly, type LiveSkill } from '../shar
 import type { ExtStatus, RegistrySkillItem, StoredSkill } from '../shared/types.ts';
 import { tryAnalyze, validRecords } from '../shared/verify.ts';
 import { savedSettings, shareSettings } from './llm-settings.ts';
+import { WAIT_RULES, Waiter, describeWait, waitTools } from './waits.ts';
 import { countActions, loadedSkills, paintCardTools, toolGroups, type CardTools, type UseAction } from './tools-view.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -24,7 +25,7 @@ const profile = defineAgent({
   id: 'mindwire-ext',
   name: 'MindWire',
   description: '浏览器页面技能智能体：先通过插件体验和生成页面技能，成熟后一键导出到业务代码上线。',
-  systemPrompt: `你是 MindWire 浏览器扩展内置的页面智能体，帮助用户通过已注入的页面技能读取与操作当前标签页。\n\n${PAGE_RULES}`,
+  systemPrompt: `你是 MindWire 浏览器扩展内置的页面智能体，帮助用户通过已注入的页面技能读取与操作当前标签页。\n\n${PAGE_RULES}\n\n${WAIT_RULES}`,
   welcome: '已就绪。在上方为当前站点点击「启用当前站点」，即可在「页面技能」里用 AI 自动生成或从共享市场安装技能，然后直接在这里对话操作页面。',
   placeholder: '输入你想让智能体在当前页面做的事…',
 });
@@ -145,6 +146,7 @@ async function rebindTab(forceRebind: boolean) {
     $('nav-banner-title').textContent = `当前对话绑定在 ${boundSession.host}`;
     $('nav-banner-desc').textContent = `本标签页已跳转到 ${host}，为避免上下文串台未自动切换技能。`;
     navBanner.hidden = false;
+    waiter.pageLeft();
     detachCurrentPage();
     return;
   }
@@ -344,6 +346,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     })();
     return true;
   }
+  if (msg.type === 'mw-ext:skill-event' && sender.tab?.id === (scopedTabId ?? currentStatus.tabId)) {
+    waiter.onEvent({ skill: String(msg.skill), event: String(msg.event), ...(typeof msg.data === 'string' ? { data: msg.data } : {}) });
+    return false;
+  }
+  if (msg.type === 'mw-ext:page-loaded' && sender.tab?.id === (scopedTabId ?? currentStatus.tabId)) {
+    setTimeout(() => waiter.pageReloaded(), 1_500); // 等技能注入完，唤醒后马上就能用
+    return false;
+  }
   if (msg.type === 'mw-ext:skills-changed' && sender.tab?.id === (scopedTabId ?? currentStatus.tabId)) {
     // 一次同步里每个技能、每个 frame 都会各报一次，合并成一次刷新
     clearTimeout(skillsChangedTimer);
@@ -356,10 +366,58 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 // 初始化 MindWire AgentRuntime + ChatPanel
-const runtime = new AgentRuntime({
+const runtime: AgentRuntime = new AgentRuntime({
   profile,
   hub,
   settings: () => llmSettings,
+  tools: () => attachedKey ? waitTools(waiter, () => live.skills) : [],
+});
+
+// ---------- 等待与唤醒（见 waits.ts） ----------
+
+const waiter: Waiter = new Waiter({
+  skills: () => live.skills,
+  async read(tool, action, params) {
+    const { tabId, url } = currentStatus;
+    const resp = await chrome.runtime.sendMessage({ type: 'mw-ext:all_invoke', callId: crypto.randomUUID(), tabId, url, tool, args: { action, params }, approved: false });
+    if (!resp?.ok) throw new Error(resp?.error || '页面技能调用失败');
+    return (resp.result as { data?: unknown })?.data;
+  },
+  busy: () => runtime.busy,
+  wake: ({ title, context }) => chat.send(title, context),
+  changed: paintWait,
+  notice: (text) => chat.notice(text, true),
+});
+
+let waitTick: ReturnType<typeof setInterval> | undefined;
+function paintWait() {
+  const slot = chat.slots.composeTop;
+  let bar = slot.querySelector<HTMLElement>('.ext-wait');
+  if (!waiter.active) { bar?.remove(); clearInterval(waitTick); waitTick = undefined; return; }
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.className = 'ext-wait';
+    const text = document.createElement('div');
+    text.append(document.createElement('strong'), document.createElement('span'));
+    const button = (label: string, onClick: () => void) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'ext-btn ext-btn-small'; b.textContent = label;
+      b.addEventListener('click', onClick);
+      return b;
+    };
+    bar.append(text, button('立即继续', () => waiter.wakeNow()), button('取消', () => waiter.cancel()));
+    slot.append(bar);
+  }
+  const { title, detail } = describeWait(waiter.active);
+  bar.querySelector('strong')!.textContent = `正在等待：${title}`;
+  bar.querySelector('span')!.textContent = detail;
+  waitTick ??= setInterval(paintWait, 1_000);
+}
+
+runtime.on((ev) => {
+  if (ev.type === 'run_start') waiter.runStart(JSON.stringify(ev.message ?? '').includes('<wake-context>') ? 'wake' : 'user');
+  if (ev.type === 'run_end') waiter.runEnd((runtime.messages.at(-1) as { stopReason?: string } | undefined)?.stopReason === 'aborted');
+  if (ev.type === 'session' && ev.reason !== 'compact') waiter.cancel(); // 换了会话，原来的等待不再有意义
 });
 
 // 一旦在当前站点发起对话，就锁定本会话所属站点；新建会话时自动解锁

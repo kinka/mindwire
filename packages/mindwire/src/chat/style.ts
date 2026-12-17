@@ -150,6 +150,7 @@ body.mw-snap-left::after{left:0}body.mw-snap-right::after{right:0}
 .mw-thinking summary,.mw-tool summary{cursor:pointer;padding:5px 8px;color:var(--mw-muted);font:11px var(--mw-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mw-thinking div{padding:4px 8px 8px;color:var(--mw-muted);white-space:pre-wrap;max-height:240px;overflow:auto}
 .mw-tool pre{margin:0;padding:6px 8px 8px;max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border-top:1px solid var(--mw-line)}
+.mw-tool small{display:block;padding:5px 8px 0;border-top:1px solid var(--mw-line);color:var(--mw-muted);font-size:10px}.mw-tool small+pre{border-top:0;padding-top:2px}
 .mw-tool.running summary::before{content:'… '}
 .mw-tool.failed{border-color:var(--mw-danger-line)}.mw-tool.failed summary{color:var(--mw-danger)}
 .mw-pending{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mw-muted)}

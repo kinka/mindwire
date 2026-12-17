@@ -1,6 +1,6 @@
 {
   "name": "@kinka/mindwire-extension",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "MindWire Chrome Extension — experience, auto-generate, and share browser-native page skills before shipping code.",
   "type": "module",

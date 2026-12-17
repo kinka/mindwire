@@ -33,6 +33,11 @@ export type ActionContext = {
    * fetch(url, { headers: { ...ctx.headers, ... } })
    */
   headers: Record<string, string>;
+  /**
+   * 主动通知智能体：动作已经返回、后台任务后来才完成时用（播完、导出好了）。通知名要写在 action 的 events 里。
+   * 宿主不支持唤醒时什么也不做。
+   */
+  notify(event: string, data?: unknown): void;
 };
 
 export type ActionResult = {
@@ -59,6 +64,8 @@ export type ActionDefinition = {
   paramsSchema?: JsonSchema;
   /** 参数名 → 一句话说明（page-sdk 写法），原样交给模型。 */
   params?: Record<string, string>;
+  /** 这个动作启动的后台任务会发哪些通知（ctx.notify）：通知名 → 什么时候发、带什么数据。 */
+  events?: Record<string, string>;
   /** 只对 write 生效：返回审批卡内容；false 表示 handler 自己调 ctx.confirm（先把参数解析成真实对象再审批）。 */
   confirm?: false | ((params: Record<string, unknown>) => ConfirmSpec | Promise<ConfirmSpec>);
   /** 当前能不能用，每次列工具、调用时现算：false 不给模型看；字符串是暂不可用的原因（模型看得到，调用会被拒）。 */
@@ -177,7 +184,7 @@ export function describeSkill(skill: SkillDefinition, options?: { live: true }):
   const lines = actions.map(([name, a, avail]) => {
     const { signature, notes } = paramLines(a);
     const tag = typeof avail === 'string' ? unavailable(avail) : '';
-    return [`- ${name}(${signature})：${a.description ?? ''}${EFFECT[a.sideEffect ?? 'none'] ?? ''}${tag}`, ...notes].join('\n');
+    return [`- ${name}(${signature})：${a.description ?? ''}${EFFECT[a.sideEffect ?? 'none'] ?? ''}${tag}`, ...notes, ...Object.entries(a.events ?? {}).map(([event, when]) => `    完成通知 ${event}：${when}`)].join('\n');
   });
   const head = typeof skillAvail === 'string' ? `${unavailable(skillAvail)}${skill.description}` : skill.description;
   return {
@@ -386,7 +393,7 @@ function executorOver(current: () => SkillDefinition[], domains: DomainDefinitio
       if (write) writes.push(Date.now());
       const callId = ctx.callId ?? '';
       const headers = { [AGENT_HEADERS.source]: 'agent', ...(callId ? { [AGENT_HEADERS.call]: callId } : {}), [AGENT_HEADERS.confirmed]: confirmed ? 'yes' : 'no' };
-      const actionCtx: ActionContext = { signal: ctx.signal, confirm: ctx.confirm, requestConfirm: ctx.confirm, deadline: ctx.deadline, source: 'mindwire', callId, confirmed, headers };
+      const actionCtx: ActionContext = { signal: ctx.signal, confirm: ctx.confirm, requestConfirm: ctx.confirm, deadline: ctx.deadline, source: 'mindwire', callId, confirmed, headers, notify: (event, data) => ctx.notify?.(skill.id, event, data) };
       return settle(tool, actionName, await action.handler(params, actionCtx));
     },
   };

@@ -78,7 +78,12 @@ const BUILDER_SYSTEM_PROMPT = `你是 MindWire 技能构建智能体（Skill Bui
   - \`sideEffect\`: \`'none' | 'ui' | 'navigation' | 'write'\`（只读查询用 \`'none'\`，筛选/展开/翻页等界面交互用 \`'ui'\`，修改提交删除等真正写数据用 \`'write'\`）
   - \`params\`: \`Record<string, string>\`（**值必须是纯字符串说明**，例如 \`{ status: '在场状态，如 在场 / 离场', keyword: '人员姓名或编号' }\`；**严禁写成对象**，否则工具说明会出现 \`[object Object]\`！）
   - \`confirm\`: 仅 \`sideEffect: 'write'\` 时提供，\`(params) => ({ title: string, summary: string })\`
-  - \`handler(params)\`: 返回 \`{ ok: true, data }\` 或 \`{ ok: false, error }\`（支持 \`async\`）。
+  - \`handler(params, ctx)\`: 返回 \`{ ok: true, data }\` 或 \`{ ok: false, error }\`（支持 \`async\`）。
+  - \`events\`（可选）: \`Record<string, string>\`，这个动作启动的后台任务会发的通知，通知名 → 什么时候发、带什么数据。
+- 长时间任务（播放、导出、批处理，超过 20 秒）：单次调用最多 30 秒，handler 里**不要**一直等。正确写法：
+  - 启动任务后立刻返回；在页面里监听真实事件（如 video 的 \`ended\`、MutationObserver），任务完成、失败或停下时都调用 \`ctx.notify('通知名', { 简短结果 })\`，并在该动作的 \`events\` 里声明同名通知。智能体会据此等待并自动继续，期间不消耗 token。
+  - 重复启动时先清掉上一次的监听，避免重复通知。
+  - 另外提供一个只读的状态动作，返回 \`running\` 之类的明确字段，供核实和定时检查。
 - 常见组件库、iframe 与 Shadow DOM 注意：
   - **同源 iframe**：若 \`capture_page_snapshot\` 返回了 \`frames\` 或 \`query_dom\` 结果带 \`frame\` 字段（例如 \`#container\`），说明目标内容在同源 iframe 里！代码里务必通过 \`document.querySelector('#container')?.contentDocument\` 读取和操作元素，不能只查顶层 \`document\`。
   - **跨域 iframe**：若 \`frame\` 以 \`cross-origin:\` 开头，说明目标内容在跨域 iframe 中，无法从顶层读 \`contentDocument\`，应直接按当前 \`document\` 写逻辑并在 \`matches\` 中加入该子 iframe 的 origin（扩展支持 \`allFrames: true\` 直接注入到子 iframe）。

@@ -24,6 +24,8 @@ export type LiveSkill = {
   description: string;
   available: boolean | string;
   actions: LiveAction[];
+  /** 会主动发的通知：名字 → 什么时候发 */
+  events?: Record<string, string>;
   /** 技能作者写的使用场景 */
   scenes?: SkillScene[];
   /** 技能没能加载的原因；有它时 actions 为空。 */
@@ -89,9 +91,11 @@ function liveParams(action: ActionDefinition): LiveParam[] {
 /** 技能定义 → 可跨 postMessage 传递的清单（不含函数）。 */
 export function describeLiveSkill(storedId: string, skill: SkillDefinition): LiveSkill {
   const actions: LiveAction[] = [];
+  const events: Record<string, string> = {};
   for (const [name, raw] of Object.entries(skill.actions ?? {})) {
     const action: ActionDefinition = typeof raw === 'function' ? { handler: raw } : raw;
     const available = availability(action.available);
+    for (const [event, when] of Object.entries(action.events ?? {})) events[event] = String(when);
     if (available === false) continue;
     actions.push({
       name,
@@ -108,6 +112,7 @@ export function describeLiveSkill(storedId: string, skill: SkillDefinition): Liv
     description: String(skill.description ?? ''),
     available: availability(skill.available),
     actions,
+    events,
     scenes: cleanScenes(skill.scenes),
   };
 }

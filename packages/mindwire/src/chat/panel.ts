@@ -84,6 +84,11 @@ export type ChatPanelOptions<S extends Settings> = {
 };
 
 const DEFAULT_LABELS: Record<string, string> = { offer_next: t('提议下一步', 'Suggesting next steps'), page_list: t('查看在线页面', 'Listing open pages'), page_call: t('调用页面技能', 'Calling a page skill') };
+/** 工具参数的可读写法：一行一个，字符串里的换行照原样显示。没有参数返回空串。 */
+const argsText = (args: any): string => {
+  if (!args || typeof args !== 'object' || !Object.keys(args).length) return '';
+  return Object.entries(args).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v, null, 2)}`).join('\n');
+};
 const clip = (s: string, n = 4000) => s.length > n ? s.slice(0, n) + `\n… (${s.length - n} more characters)` : s;
 const resultText = (result: any) => (result?.content ?? []).map((c: any) => c.type === 'text' ? c.text : c.type === 'image' ? '[image]' : '').join('\n');
 const imagesOf = (content: unknown): string[] => Array.isArray(content)
@@ -337,14 +342,14 @@ export class ChatPanel<S extends Settings = Settings> {
     return false;
   }
 
-  /** 发一条消息：空闲时开一轮，运行中作为补充插进下一步。返回是否发出（发出了调用方清空输入框）。 */
-  async send(text: string): Promise<boolean> {
+  /** 发一条消息：空闲时开一轮，运行中作为补充插进下一步。返回是否发出（发出了调用方清空输入框）。hidden 是只给模型看的 <xxx-context> 段。 */
+  async send(text: string, hidden?: string): Promise<boolean> {
     if (this.loading || this.runtime.compactingNow) { this.notice(t('正在整理或载入对话，请稍候。', 'Compacting or loading the conversation, one moment.'), true); return false; }
     if (!this.ready()) return false;
     if (this.runtime.busy && !this.runtime.streaming) { this.notice(t('智能体正在准备这一轮，请稍候再补充。', 'The agent is preparing this turn; add more in a moment.'), true); return false; }
     const built = await this.o.beforeSend?.(text);
     if (built === false) return false;
-    const message = built ?? { role: 'user', content: [{ type: 'text', text }], timestamp: Date.now() } as AgentMessage;
+    const message = built ?? { role: 'user', content: [{ type: 'text', text }, ...(hidden ? [{ type: 'text', text: hidden }] : [])], timestamp: Date.now() } as AgentMessage;
     if (this.runtime.streaming) {
       await this.runtime.send(message);
       this.userBubble(message); if (this.waitLabel) this.wait(this.waitLabel); this.scroll(true);
@@ -591,14 +596,20 @@ export class ChatPanel<S extends Settings = Settings> {
   }
 
   private startTool(id: string, name: string, args: any) {
-    const card = h('details', { class: 'mw-tool running' }, h('summary', { textContent: this.summary(name, args) }), h('pre', { textContent: '…' }));
+    const full = argsText(args);
+    // 悬停看完整参数；浏览器的提示框放不下太长的，展开卡片能看全
+    const tip = full.length > 900 ? `${full.slice(0, 900)}\n${t('…（点开看完整参数）', '… (expand for all arguments)')}` : full;
+    const card = h('details', { class: 'mw-tool running' },
+      h('summary', { textContent: this.summary(name, args), title: full ? `${name}\n${tip}` : name }),
+      ...(full ? [h('small', { textContent: t('参数', 'Arguments') }), h('pre', { textContent: clip(full, 20_000) }), h('small', { textContent: t('结果', 'Result') })] : []),
+      h('pre', { class: 'mw-tool-out', textContent: '…' }));
     this.toolCards.set(id, card); this.append(card); this.bubble = null;
   }
 
   private endTool(id: string, isError: boolean, result: any) {
     const card = this.toolCards.get(id); if (!card) return;
     card.classList.remove('running'); card.classList.toggle('failed', isError);
-    card.querySelector('pre')!.textContent = clip(resultText(result) || (isError ? String(result) : '(no output)'));
+    card.querySelector('.mw-tool-out')!.textContent = clip(resultText(result) || (isError ? String(result) : '(no output)'));
   }
 
   /** 从保存的消息重画整段对话。 */
