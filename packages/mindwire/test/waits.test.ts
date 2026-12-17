@@ -1,15 +1,11 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
-import { describeLiveSkill } from '../src/shared/tools.ts';
-import { MAX_WAKES, Waiter, describeWait, parseWait, pick, satisfied, waitTools, type Wake } from '../src/sidepanel/waits.ts';
+import { MAX_WAKES, Waiter, describeWait, hubWaits, parseWait, pick, satisfied, waitTools, type Wake, type WaitSkill } from '../src/agent/waits.ts';
 
-const ok = () => ({ ok: true });
-const skill = describeLiveSkill('player', {
-  id: 'player', name: '播放', description: 'd',
-  actions: {
-    play: { description: '连播', sideEffect: 'ui', events: { stopped: '连播停下时' }, handler: ok },
-    status: { description: '状态', handler: ok },
-  },
-});
+const skill: WaitSkill = {
+  id: 'player',
+  actions: [{ name: 'play', sideEffect: 'ui' }, { name: 'status', sideEffect: 'none' }],
+  events: { stopped: '连播停下时' },
+};
 const base = { reason: '连播结束', next: '汇报' };
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
@@ -129,5 +125,59 @@ describe('唤醒', () => {
     expect(none).toBeUndefined();
     expect(await wait!.execute('1', { ...base, mode: 'timer', seconds: 60 })).toMatchObject({ terminate: true });
     expect(waitTools(w, () => [skill]).map((t) => t.name)).toEqual(['wait_for', 'cancel_wait']);
+  });
+});
+
+describe('接业务页（hubWaits）', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  function fakeHub() {
+    const hub = new EventTarget() as any;
+    hub.pages = [];
+    hub.list = () => hub.pages;
+    hub.get = (key: string) => hub.pages.find((p: any) => p.key === key);
+    hub.invoke = async (key: string, tool: string, args: any) => ({ data: { key, tool, args } });
+    hub.listTools = async (key: string) => { hub.get(key).tools = { tools: [tool] }; };
+    return hub;
+  }
+  const tool = { name: 'player', description: '', actions: skill.actions, events: skill.events };
+  const page = (key: string, instance: string) => ({ key, info: { instance }, tools: { tools: [tool] } });
+  const waiterFor = (waits: ReturnType<typeof hubWaits>) => {
+    const wakes: Wake[] = [];
+    const w = new Waiter({ skills: waits.skills, read: waits.read, busy: () => false, changed() {}, notice() {}, wake: async (x) => { wakes.push(x); return true; } });
+    waits.bind(w);
+    return { w, wakes, start: (raw: object) => w.start(parseWait({ ...base, ...raw }, waits.skills())) };
+  };
+
+  test('两个页面有同名技能：要写全工具名，只认那个页面的通知', async () => {
+    const hub = fakeHub(); hub.pages = [page('a', '1'), page('b', '2')];
+    const { wakes, start } = waiterFor(hubWaits(hub));
+    expect(() => parseWait({ ...base, mode: 'event', skill: 'player', event: 'stopped' }, hubWaits(hub).skills())).toThrow('a__player、b__player');
+    await start({ mode: 'event', skill: 'b__player', event: 'stopped' });
+    const send = (p: any) => hub.dispatchEvent(new CustomEvent('skill-event', { detail: { page: p, tool: 'player', event: 'stopped', data: '1' } }));
+    send(hub.pages[0]); await flush();
+    expect(wakes).toHaveLength(0);
+    send(hub.pages[1]); await flush();
+    expect(wakes).toHaveLength(1);
+  });
+  test('读取动作发到技能所在的页面；清单作废了先重新取', async () => {
+    const hub = fakeHub(); hub.pages = [{ ...page('a', '1'), tools: undefined }];
+    expect(await hubWaits(hub).read('a__player', 'status', { x: 1 })).toEqual({ key: 'a', tool: 'player', args: { action: 'status', params: { x: 1 } } });
+    await expect(hubWaits(hub).read('z__player', 'status', {})).rejects.toThrow('不在线');
+  });
+  test('页面刷新后重新连上、或者关掉，都会唤醒说明', async () => {
+    for (const [after, why] of [[[page('a', '2')], '重新加载'], [[], '不在了']] as const) {
+      const hub = fakeHub(); hub.pages = [page('a', '1')];
+      const { wakes, start } = waiterFor(hubWaits(hub));
+      await start({ mode: 'event', skill: 'a__player', event: 'stopped' });
+      hub.dispatchEvent(new Event('change')); jest.advanceTimersByTime(5_000); await flush();
+      expect(wakes).toHaveLength(0); // 页面还在，只是技能有变化
+      hub.pages = after; hub.dispatchEvent(new Event('change')); jest.advanceTimersByTime(5_000); await flush();
+      expect(wakes[0]!.context).toContain(why);
+    }
+  });
+  test('旧版页面 SDK 没上报动作信息：提示改用 timer', () => {
+    expect(() => parseWait({ ...base, mode: 'event', skill: 'old', event: 'x' }, [{ id: 'old' }])).toThrow('timer');
   });
 });

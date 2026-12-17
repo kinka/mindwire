@@ -200,6 +200,8 @@ export function describeSkill(skill: SkillDefinition, options?: { live: true }):
         params: { type: 'object', description: '所选 action 的参数，见工具说明' },
       },
     },
+    actions: actions.map(([name, a]) => ({ name, sideEffect: a.sideEffect ?? 'none' })),
+    ...(actions.some(([, a]) => a.events) ? { events: Object.assign({}, ...actions.map(([, a]) => a.events ?? {})) as Record<string, string> } : {}),
     annotations: { readOnlyHint: actions.every(([, a]) => (a.sideEffect ?? 'none') === 'none') },
   };
 }

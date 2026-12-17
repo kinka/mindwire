@@ -202,6 +202,23 @@ MindWire.init({
 
 **调试。** 浏览器控制台里 `MindWire.skills()`（或 `page.skills()`）列出当前登记的技能：登记者、领域、技能和各 action 现在的可用性；还没 `init` 时列出排队中的（`pending: true`）。控制台（`/mindwire/` 顶层页）的页面卡片上会标出哪些技能被收起，以及页面上报的状态。
 
+### 长任务：做完了自动继续
+
+播放、导出、批处理这类任务，动作启动后就返回，做完再用 `ctx.notify` 通知智能体。通知名写在 action 的 `events` 里：
+
+```js
+const exportAll = {
+  description: '导出全部订单', sideEffect: 'ui',
+  events: { done: '导出完成，带文件名' },
+  handler: async (p, ctx) => { startExport(p).then((file) => ctx.notify('done', { file })); return { ok: true, data: { started: true } }; },
+};
+```
+
+模型用内置工具 `wait_for` 登记「等什么、之后做什么」就结束本轮，等待期间不调用模型，条件满足后自动唤醒会话。三种方式：`event` 等技能通知，`check` 定时跑一个只读动作看结果，`timer` 到点（可循环）。输入框上方显示等待状态，用户可以立即继续或取消。用户不参与时最多连续自动唤醒 30 次。
+
+- 等待只在面板开着、所在页面没刷新时有效。面板重新加载后等待就没了，智能体接着跑时会先核实状态。
+- 不想要就在智能体 profile 里写 `waits: false`。自己组装运行时的，用 `hubWaits`、`waitTools`（`/runtime`）和 `connectWaits`（`/chat`）。
+
 ### 主题和场景胶囊
 
 挂到不同业务上时，用 `theme` 让面板贴合业务风格，用 `scenes` 给出这个页面的常用问题：
@@ -418,6 +435,7 @@ C 面板：业务页 ──iframe──▶ agent 页（侧栏）    MindWire.ini
 - `bye {instance}`：页面在 `pagehide` 时发出。
 - `hello`：agent 探测页面。
 - `call {id, instance, op: list_tools|invoke, input}` 和 `reply {id, ok, result|error}`。`call` 必须带当前 instance，否则拒绝执行，这样刷新或跳转之后不会把调用发错页面。
+- `event {instance, tool, event, data?}`：技能的 `ctx.notify`，动作返回之后发给发起调用的窗口；`data` 是 JSON 文本，最长 2000 字符。旧版智能体会忽略它。
 - `cancel {id}`：agent 的 AbortSignal 会传到页面里的 handler。
 - `confirm {id, confirmId, spec}`、`confirm_ack`、`confirm_result`：只有发起这次调用的窗口、正确的 origin、带上这次的 confirmId，才能完成审批。
 - 浮层面板用的三条：

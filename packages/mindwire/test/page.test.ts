@@ -248,3 +248,21 @@ test('宿主页覆写全局 Map / Set / URL 时，init / list_tools / invoke / c
   offExtra();
   page.destroy();
 });
+
+test('ctx.notify：动作返回之后，通知发给发起调用的智能体', async () => {
+  const { exposePage } = await import('../src/page/expose.ts');
+  let later!: () => void;
+  const play = { events: { done: '播完' }, handler: async (_p: unknown, ctx: any) => { later = () => ctx.notify('done', { n: 1 }); return { ok: true }; } };
+  const page = exposePage({ bizId: 'orders', allowOrigins: [AGENT], skills: [{ id: 'player', name: '播放', description: 'd', actions: { play } }] });
+  const posted: Array<Record<string, any>> = [];
+  const agent = { postMessage: (m: Record<string, unknown>) => posted.push(m) };
+  (window as unknown as { opener: unknown }).opener = agent;
+  const call = async (op: string, input: object) => { for (const fn of [...listeners]) await fn({ data: { mw: 'mindwire/1', type: 'call', id: op, instance: page.info.instance, op, input }, source: agent, origin: AGENT }); };
+  await call('list_tools', {});
+  expect(posted.at(-1)!.result.tools[0]).toMatchObject({ actions: [{ name: 'play', sideEffect: 'none' }], events: { done: '播完' } });
+  await call('invoke', { tool: 'player', args: { action: 'play' } });
+  expect(posted.at(-1)!.type).toBe('reply');
+  later();
+  expect(posted.at(-1)).toEqual({ mw: 'mindwire/1', type: 'event', instance: page.info.instance, tool: 'player', event: 'done', data: '{"n":1}' });
+  page.stop();
+});

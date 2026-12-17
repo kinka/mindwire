@@ -44,7 +44,7 @@
     },
     "packages/mindwire": {
       "name": "@kinka/mindwire",
-      "version": "0.3.20",
+      "version": "0.4.0",
       "bin": {
         "mindwire-serve": "./bin/serve.ts",
       },

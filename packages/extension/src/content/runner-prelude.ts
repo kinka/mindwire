@@ -1,6 +1,6 @@
 // 注入到 USER_SCRIPT / MAIN 世界的轻量技能容器。
 // 直接复用 @kinka/mindwire 的 skillsExecutor，保证插件内技能语义与正式业务接入 100% 一致。
-import { AFTER_REPLY_DELAY_MS, skillsExecutor, type ConfirmOutcome, type ConfirmSpec, type Executor, type SkillDefinition } from '@kinka/mindwire/core';
+import { AFTER_REPLY_DELAY_MS, eventData, skillsExecutor, type ConfirmOutcome, type ConfirmSpec, type Executor, type SkillDefinition } from '@kinka/mindwire/core';
 import { describeLiveSkill, type LiveSkill } from '../shared/tools.ts';
 import { BRIDGE_CHANNEL, INVOKE_TIMEOUT_MS } from '../shared/types.ts';
 
@@ -114,9 +114,7 @@ if (!globalThis.__mwExtPreludeLoaded) {
   }
 
   const notify = (skill: string, event: string, data?: unknown) => {
-    let json: string | undefined;
-    try { json = data === undefined ? undefined : JSON.stringify(data)?.slice(0, 2_000); } catch { /* 带不走的数据就不带 */ }
-    window.postMessage({ channel: BRIDGE_CHANNEL, from: 'runner', type: 'skill_event', skill, event: String(event), data: json }, '*');
+    window.postMessage({ channel: BRIDGE_CHANNEL, from: 'runner', type: 'skill_event', skill, event: String(event), data: eventData(data) }, '*');
   };
 
   /** 在途调用：reqId → 中止器 */

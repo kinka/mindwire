@@ -11,12 +11,14 @@ import { McpHub, mcpStore, type McpPreset } from '../agent/mcp.ts';
 import * as models from '../agent/model.ts';
 import { agents, getAgent, type AgentProfile } from '../agent/profiles.ts';
 import { AgentRuntime } from '../agent/runtime.ts';
+import { WAIT_RULES, hubWaits, waitTools } from '../agent/waits.ts';
 import { EXPAND_LIMIT, splitTools } from '../agent/tools.ts';
 import * as store from '../agent/store.ts';
 import { ChatPanel } from '../chat/panel.ts';
 import { h } from '../chat/dom.ts';
 import { ICONS } from '../chat/icons.ts';
 import { mcpSection } from '../chat/mcp.ts';
+import { connectWaits } from '../chat/waits.ts';
 import { cleanScenes, cleanTheme } from '../core/theme.ts';
 import { lang, t } from '../core/i18n.ts';
 import { PROBE_BLOCKED, PROBE_CORS, PROBE_UNKNOWN, probeWebSecurity } from './probe.ts';
@@ -159,12 +161,18 @@ export function startConsole(config: ConsoleConfig, options: { plugins?: Console
     onListed: (server) => { mcpErrors.delete(server.id); },
   });
   const realStream = models.streamFn(() => settings);
-  const runtime = new AgentRuntime({
-    profile, hub, settings: () => settings,
+  // 等待与唤醒：页面上的长任务做完（或到点）自动继续。没有页面在线时不给，免得白占工具说明
+  const waits = hubWaits(hub);
+  const canWait = () => profile.waits !== false && hub.list().length > 0;
+  const runtime: AgentRuntime = new AgentRuntime({
+    profile, hub, prompt: () => canWait() ? `\n\n${WAIT_RULES}` : '', settings: () => settings,
     ...(scripted ? { streamFn: ((model, context, opts) => scriptedOn() ? scripted.streamFn(model, context, opts) : realStream(model, context, opts)) as StreamFn } : {}),
-    tools: () => mcp.tools(),
+    tools: async () => [...await mcp.tools(), ...(canWait() ? waitTools(waiter, waits.skills) : [])],
     onSaved: (s) => { for (const p of plugins) p.saved?.(s); },
   });
+
+  const waiter = connectWaits(runtime, () => chat, waits);
+  waits.bind(waiter);
 
   // ---------- 对话 ----------
   const status = h('span', { class: 'mw-console-status' });

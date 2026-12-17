@@ -30,6 +30,8 @@ export type AgentProfile = {
   expandLimit?: number;
   /** 内置的「下一步」按钮工具 offer_next：默认开；字符串替换工具说明 */
   offers?: boolean | string;
+  /** 控制台内置的等待与唤醒工具 wait_for（长任务做完自动继续）：默认开 */
+  waits?: boolean;
   /** 整理上下文时给摘要器的领域说明（哪些状态是临时的、哪些 id 要保留等） */
   summaryNotes?: string;
   /** 整理版会话开头的提醒：续做前该怎么核实状态 */

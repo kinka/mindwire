@@ -9,6 +9,9 @@ import {
 /** 父页（MindWire.init 挂的浮层）请智能体填入 / 发送输入框。 */
 export type ComposeEvent = CustomEvent<{ text: string; send: boolean; page: PageConn }>;
 
+/** 技能的 ctx.notify：动作返回之后页面主动发来的通知。 */
+export type SkillEventMessage = CustomEvent<{ page: PageConn; tool: string; event: string; data?: string }>;
+
 export type Channel = 'iframe' | 'popup' | 'parent' | 'opener';
 
 /** 不讲 mindwire/1 的页面（例如别的页面 SDK 的私有协议）由适配器实现这两个方法，挂进 hub 后对上层一视同仁。 */
@@ -176,6 +179,12 @@ export class PageHub extends EventTarget {
         const page = this.list().find((p) => p.window === source && p.channel === 'parent' && !p.driver);
         if (!page || typeof data.text !== 'string') return;
         this.dispatchEvent(new CustomEvent('compose', { detail: { text: data.text, send: data.send === true, page } }));
+        return;
+      }
+      case 'event': {
+        const page = this.pages.get(data.instance);
+        if (!page || page.window !== source || page.driver || typeof data.tool !== 'string' || typeof data.event !== 'string') return;
+        this.dispatchEvent(new CustomEvent('skill-event', { detail: { page, tool: data.tool, event: data.event, ...(typeof data.data === 'string' ? { data: data.data.slice(0, 2_000) } : {}) } }));
         return;
       }
       case 'reply': {

@@ -1,8 +1,20 @@
 // 等待与唤醒：长任务启动后登记「等什么」，本轮结束，等待期间不调用模型；条件满足再唤醒会话接着做。
 // 三种方式：event 技能主动通知、check 定时跑只读动作看条件、timer 到点（可循环）。
-// 只在侧边栏开着时有效：对话就跑在侧边栏里。
+// 只在对话面板开着时有效：对话就跑在面板里，关掉或重新加载后等待就没了。
+// 这里只有等待逻辑；接业务页用 hubWaits，接对话面板（唤醒、状态条）用 chat/waits.ts 的 connectWaits。
 import type { AgentTool } from '@earendil-works/pi-agent-core';
-import type { LiveSkill } from '../shared/tools.ts';
+import { t } from '../core/i18n.ts';
+import type { PageHub, SkillEventMessage } from './hub.ts';
+import { toolName } from './tools.ts';
+
+/** 等待需要知道的技能信息。actions 缺失表示页面没有上报（旧版 SDK），这时只能用 timer。 */
+export type WaitSkill = {
+  id: string;
+  actions?: { name: string; sideEffect: string }[];
+  events?: Record<string, string>;
+  /** 技能没能加载 */
+  error?: string;
+};
 
 export const MAX_WAKES = 30;
 const MIN_EVERY_S = 10;
@@ -35,7 +47,7 @@ type Active = {
 };
 
 export type WaiterDeps = {
-  skills(): LiveSkill[];
+  skills(): WaitSkill[];
   /** 跑一个动作，返回它的 data；失败抛错 */
   read(skill: string, action: string, params: Record<string, unknown>): Promise<unknown>;
   busy(): boolean;
@@ -51,7 +63,7 @@ const num = (v: unknown, fallback: number, min: number, max: number) => {
 const str = (v: unknown) => typeof v === 'string' ? v.trim() : v === undefined || v === null ? '' : String(v);
 
 /** 把模型给的参数变成等待条件；不对就抛出能照着改的说明。 */
-export function parseWait(raw: Record<string, unknown>, skills: LiveSkill[]): WaitSpec {
+export function parseWait(raw: Record<string, unknown>, skills: WaitSkill[]): WaitSpec {
   const base: Base = {
     reason: str(raw.reason).slice(0, 60),
     next: str(raw.next).slice(0, 2_000),
@@ -66,9 +78,13 @@ export function parseWait(raw: Record<string, unknown>, skills: LiveSkill[]): Wa
 
   const usable = skills.filter((s) => !s.error);
   // 模型看到的工具名带页面前缀（页面__技能）
-  const id = str(raw.skill).split('__').pop()!;
-  const skill = usable.find((s) => s.id === id) ?? (!id && usable.length === 1 ? usable[0] : undefined);
+  const id = str(raw.skill);
+  const tail = (s: string) => s.split('__').pop()!;
+  const similar = usable.filter((s) => tail(s.id) === tail(id));
+  const skill = usable.find((s) => s.id === id) ?? (similar.length === 1 ? similar[0] : undefined) ?? (!id && usable.length === 1 ? usable[0] : undefined);
   if (!skill) throw new Error(`没有技能「${id}」；可用：${usable.map((s) => s.id).join('、') || '无'}`);
+
+  if (!skill.actions) throw new Error(`${skill.id} 所在页面没有上报动作信息（页面 SDK 版本较旧），请改用 mode=timer`);
 
   if (raw.mode === 'event') {
     const event = str(raw.event);
@@ -153,7 +169,7 @@ export class Waiter {
     if (spec.mode === 'check') this.schedule(spec.everyMs);
     if (spec.mode === 'timer') this.schedule(spec.delayMs);
     this.deps.changed();
-    return { waiting: true, text: '已开始等待，本轮到此结束。条件满足后会自动唤醒你。' };
+    return { waiting: true, text: '已开始等待，本轮到此结束。条件满足后会自动唤醒你。如果没有收到唤醒消息就又轮到你，说明面板重新加载过，这个等待已经失效：先核实状态，还需要等就重新登记。' };
   }
 
   /** 取消等待；没有在等返回 false。 */
@@ -175,8 +191,8 @@ export class Waiter {
 
   /** 页面重新加载：页面里跑着的任务已经没了，通知不会再来。 */
   pageReloaded() { if (this.active?.spec.mode === 'event') this.fire('页面重新加载了，原来在页面里运行的任务可能已经中断，先核实状态'); }
-  /** 页面离开了原站点，读不到状态也收不到通知。 */
-  pageLeft() { if (this.active && this.active.spec.mode !== 'timer') this.fire('页面已经离开原来的站点（可能是跳转或退出登录），没法继续等'); }
+  /** 页面关闭或离开了原站点，读不到状态也收不到通知。 */
+  pageLeft() { if (this.active && this.active.spec.mode !== 'timer') this.fire('页面已经不在了（可能是跳转、关闭或退出登录），没法继续等'); }
 
   /** 一轮开始。by=user 表示用户发的话，重新计算自动唤醒次数。 */
   runStart(by: 'user' | 'wake') { this.recent = []; if (by === 'user') this.wakes = 0; }
@@ -239,7 +255,7 @@ export class Waiter {
     this.wakes++;
     this.deps.changed();
     const lines = [
-      '这条消息是扩展自动发的，不是用户说的话。',
+      '这条消息是程序自动发的，不是用户说的话。',
       `你在等：${spec.reason}`,
       `唤醒原因：${why}`,
       ...(spec.mode === 'timer' && spec.times > 1 ? [`这是第 ${a.round}/${spec.times} 次。${more ? '下一次会自动安排，不要重复登记；任务已经完成就调用 cancel_wait。' : '这是最后一次。'}`] : []),
@@ -247,24 +263,28 @@ export class Waiter {
       `接下来：${spec.next}`,
     ];
     const context = `<wake-context>\n${lines.join('\n').replace(/<(?=\/?wake-context)/g, '＜')}\n</wake-context>`;
-    const ok = await this.deps.wake({ title: `自动唤醒 · ${spec.reason}`, context }).catch(() => false);
-    if (!ok) { this.cancel(); this.deps.notice(`「${spec.reason}」已经等到，但没能自动继续。可以直接发一句「继续」。`); }
+    const ok = await this.deps.wake({ title: t(`自动唤醒 · ${spec.reason}`, `Woke up · ${spec.reason}`), context }).catch(() => false);
+    if (!ok) { this.cancel(); this.deps.notice(t(`「${spec.reason}」已经等到，但没能自动继续。可以直接发一句「继续」。`, `The wait for "${spec.reason}" is over, but the conversation could not go on by itself. Send "continue".`)); }
   }
 }
 
 const duration = (ms: number) => {
   const s = Math.max(0, Math.round(ms / 1000));
-  return s < 60 ? `${s} 秒` : s < 3_600 ? `${Math.floor(s / 60)} 分钟` : `${Math.floor(s / 3_600)} 小时 ${Math.floor((s % 3_600) / 60)} 分钟`;
+  const m = Math.floor(s / 60), hours = Math.floor(s / 3_600), rest = Math.floor((s % 3_600) / 60);
+  return s < 60 ? t(`${s} 秒`, `${s}s`) : s < 3_600 ? t(`${m} 分钟`, `${m} min`) : t(`${hours} 小时 ${rest} 分钟`, `${hours} h ${rest} min`);
 };
 
 /** 状态条上的两行字。 */
 export function describeWait(a: Active, now = Date.now()): { title: string; detail: string } {
   const { spec } = a;
-  if (a.due) return { title: spec.reason, detail: '已等到，当前这轮结束后继续' };
-  const round = spec.mode === 'timer' && spec.times > 1 ? `第 ${a.round}/${spec.times} 次` : '';
-  if (spec.mode === 'timer') return { title: spec.reason, detail: [a.nextAt ? `${duration(a.nextAt - now)}后继续` : '正在执行', round].filter(Boolean).join(' · ') };
-  const how = spec.mode === 'event' ? '等页面通知' : `每 ${duration(spec.everyMs)}检查一次${a.last !== undefined ? `，当前 ${spec.field || '结果'} ${a.last ? `= ${clip(a.last, 30)}` : '还是空的'}` : ''}`;
-  return { title: spec.reason, detail: `已等 ${duration(now - a.since)} · ${how}` };
+  if (a.due) return { title: spec.reason, detail: t('已等到，当前这轮结束后继续', 'Ready; continues after this turn') };
+  const round = spec.mode === 'timer' && spec.times > 1 ? t(`第 ${a.round}/${spec.times} 次`, `${a.round}/${spec.times}`) : '';
+  if (spec.mode === 'timer') return { title: spec.reason, detail: [a.nextAt ? t(`${duration(a.nextAt - now)}后继续`, `continues in ${duration(a.nextAt - now)}`) : t('正在执行', 'running'), round].filter(Boolean).join(' · ') };
+  const since = t(`已等 ${duration(now - a.since)}`, `waited ${duration(now - a.since)}`);
+  if (spec.mode === 'event') return { title: spec.reason, detail: `${since} · ${t('等页面通知', 'waiting for the page to notify')}` };
+  const field = spec.field || t('结果', 'result');
+  const value = a.last === undefined ? '' : a.last ? t(`，当前 ${field} = ${clip(a.last, 30)}`, `, ${field} = ${clip(a.last, 30)}`) : t(`，当前 ${field} 还是空的`, `, ${field} is still empty`);
+  return { title: spec.reason, detail: `${since} · ${t(`每 ${duration(spec.everyMs)}检查一次`, `checks every ${duration(spec.everyMs)}`)}${value}` };
 }
 
 export const WAIT_RULES = `## 长时间任务
@@ -272,13 +292,13 @@ export const WAIT_RULES = `## 长时间任务
 - 动作说明里写了「完成通知」的，用 mode=event；
 - 没有通知、但有读取状态的动作，用 mode=check；
 - 只是隔一段时间再做，用 mode=timer，要重复就给 times。
-等待只在侧边栏开着时有效。登记后本轮就结束，所以要告诉用户的话和 wait_for 调用放在同一次回复里。只说「我会等待」没有用：没有真正调用 wait_for，就不会有人唤醒你。`;
+等待只在对话面板开着时有效。登记后本轮就结束，所以要告诉用户的话和 wait_for 调用放在同一次回复里。只说「我会等待」没有用：没有真正调用 wait_for，就不会有人唤醒你。`;
 
-export function waitTools(waiter: Waiter, skills: () => LiveSkill[]): AgentTool<any>[] {
-  const text = (t: string, terminate = false) => ({ content: [{ type: 'text' as const, text: t }], details: {}, ...(terminate ? { terminate } : {}) });
+export function waitTools(waiter: Waiter, skills: () => WaitSkill[]): AgentTool<any>[] {
+  const text = (content: string, terminate = false) => ({ content: [{ type: 'text' as const, text: content }], details: {}, ...(terminate ? { terminate } : {}) });
   const s = (description: string) => ({ type: 'string', description });
   const tools: AgentTool<any>[] = [{
-    name: 'wait_for', label: '等待并自动继续',
+    name: 'wait_for', label: t('等待并自动继续', 'Wait, then continue'),
     description: '登记一个等待条件并结束本轮；条件满足后会话自动唤醒，等待期间不调用模型。同时只能有一个等待，新的会替换旧的。',
     parameters: {
       type: 'object', required: ['mode', 'reason', 'next'],
@@ -286,7 +306,7 @@ export function waitTools(waiter: Waiter, skills: () => LiveSkill[]): AgentTool<
         mode: { type: 'string', enum: ['event', 'check', 'timer'], description: 'event 等技能通知；check 定时跑读取动作；timer 到点唤醒' },
         reason: s('在等什么，显示给用户，如「连播结束」'),
         next: s('唤醒后要做什么，写完整：目标、做到哪了、接下来的步骤'),
-        skill: s('event / check：技能 id'),
+        skill: s('event / check：技能的工具名'),
         event: s('event：通知名，见动作说明里的「完成通知」'),
         action: s('check：读取动作名'),
         params: { type: 'object', description: 'check：动作参数' },
@@ -299,16 +319,68 @@ export function waitTools(waiter: Waiter, skills: () => LiveSkill[]): AgentTool<
       },
     } as any,
     async execute(_id, params: any) {
-      const { waiting, text: t } = await waiter.start(parseWait(params ?? {}, skills()));
-      return text(t, waiting);
+      const { waiting, text: message } = await waiter.start(parseWait(params ?? {}, skills()));
+      return text(message, waiting);
     },
   }];
   if (waiter.active) {
     tools.push({
-      name: 'cancel_wait', label: '取消等待', description: '取消正在进行的等待或定时循环。',
+      name: 'cancel_wait', label: t('取消等待', 'Cancel wait'), description: '取消正在进行的等待或定时循环。',
       parameters: { type: 'object', properties: {} } as any,
       async execute() { return text(waiter.cancel() ? '已取消等待' : '当前没有在等待'); },
     });
   }
   return tools;
+}
+
+/** 页面刷新后等它重新连上的时间，过了还没回来就当它关了 */
+const RECONNECT_MS = 5_000;
+
+/** 用 PageHub 上的业务页提供等待需要的技能信息、读取动作和通知。技能 id 就是模型看到的工具名。 */
+export function hubWaits(hub: PageHub) {
+  const refs = () => hub.list().flatMap((page) => (page.tools?.tools ?? []).map((def) => ({ page, def, id: toolName(page.key, def.name) })));
+  /** 最近一次取技能清单（登记等待）时各技能所在的文档 */
+  let homes = new Map<string, { key: string; instance: string }>();
+  return {
+    skills(): WaitSkill[] {
+      const all = refs();
+      homes = new Map(all.map(({ id, page }) => [id, { key: page.key, instance: page.info.instance }]));
+      return all.map(({ id, def }) => ({ id, ...(def.actions ? { actions: def.actions } : {}), ...(def.events ? { events: def.events } : {}) }));
+    },
+    async read(skill: string, action: string, params: Record<string, unknown>): Promise<unknown> {
+      // 页面增删技能后清单会作废，先补上
+      await Promise.all(hub.list().filter((p) => !p.tools).map((p) => hub.listTools(p.key).catch(() => undefined)));
+      const ref = refs().find((r) => r.id === skill);
+      if (!ref) throw new Error(`技能 ${skill} 所在的页面不在线`);
+      return (await hub.invoke(ref.page.key, ref.def.name, { action, params })).data;
+    },
+    /** 把页面通知、刷新和关闭转给 waiter。返回取消函数。 */
+    bind(waiter: Waiter): () => void {
+      let checking: WaitSpec | undefined;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const onEvent = (e: Event) => {
+        const { page, tool, event, data } = (e as SkillEventMessage).detail;
+        waiter.onEvent({ skill: toolName(page.key, tool), event, ...(data === undefined ? {} : { data }) });
+      };
+      const onChange = () => {
+        const spec = waiter.active?.spec;
+        if (!spec || spec.mode === 'timer' || checking === spec) return;
+        const home = homes.get(spec.skill);
+        if (!home || hub.list().some((p) => p.info.instance === home.instance)) return;
+        checking = spec;
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          checking = undefined;
+          if (waiter.active?.spec !== spec) return;
+          const back = hub.get(home.key);
+          if (!back) { waiter.pageLeft(); return; }
+          homes.set(spec.skill, { key: home.key, instance: back.info.instance });
+          waiter.pageReloaded();
+        }, RECONNECT_MS);
+      };
+      hub.addEventListener('skill-event', onEvent);
+      hub.addEventListener('change', onChange);
+      return () => { clearTimeout(timer); hub.removeEventListener('skill-event', onEvent); hub.removeEventListener('change', onChange); };
+    },
+  };
 }

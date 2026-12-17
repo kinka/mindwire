@@ -18,6 +18,10 @@ export type ToolDefinition = {
   annotations?: { readOnlyHint?: boolean; untrustedContentHint?: boolean };
   /** MindWire 扩展：所属领域。技能多时智能体按领域收起，用到再展开。 */
   domains?: string[];
+  /** MindWire 扩展：各 action 的副作用，智能体据此判断哪些能拿来反复检查（等待用）。不进模型的工具说明。 */
+  actions?: { name: string; sideEffect: 'none' | 'ui' | 'navigation' | 'write' }[];
+  /** MindWire 扩展：会主动发的通知（ctx.notify），通知名 → 什么时候发。 */
+  events?: Record<string, string>;
 };
 
 /** listTools 结果里的领域目录（技能多时智能体据此收起 / 展开）。 */
@@ -94,6 +98,8 @@ export type Message =
   | { mw: typeof PROTOCOL; type: 'cancel'; id: string }
   | { mw: typeof PROTOCOL; type: 'reply'; id: string; ok: true; result: unknown }
   | { mw: typeof PROTOCOL; type: 'reply'; id: string; ok: false; error: string }
+  // 技能的 ctx.notify：页面 → 发起过那次调用的 agent 窗口，动作返回之后也能发。data 是 JSON 文本
+  | { mw: typeof PROTOCOL; type: 'event'; instance: string; tool: string; event: string; data?: string }
   // 写操作审批：页面 → 发起调用的 agent 窗口；agent 先 ack 再给结果
   | { mw: typeof PROTOCOL; type: 'confirm'; id: string; confirmId: string; spec: ConfirmSpec }
   | { mw: typeof PROTOCOL; type: 'confirm_ack'; confirmId: string }
@@ -118,6 +124,11 @@ export const AFTER_REPLY_DELAY_MS = 300;
 export const REJECTED_ERROR = 'USER_REJECTED：用户拒绝了这次操作，操作未执行。不要重试，也不要换别的工具完成同一操作；先向用户确认意图。';
 export const CONFIRM_TIMEOUT_ERROR = 'CONFIRM_TIMEOUT：用户没有在时限内确认，操作未执行。不要自动重试。';
 export const CONFIRM_UNAVAILABLE_ERROR = 'CONFIRM_UNAVAILABLE：调用方不支持审批，写操作未执行。';
+
+/** 通知附带的数据：转成 JSON 文本并限长；转不了就不带。 */
+export function eventData(data: unknown): string | undefined {
+  try { return data === undefined ? undefined : JSON.stringify(data)?.slice(0, 2_000); } catch { return undefined; }
+}
 
 export function randomId(): string {
   const b = crypto.getRandomValues(new Uint8Array(12));

@@ -3,7 +3,7 @@
 // 一般不直接用它，用 sdk.ts 的 MindWire.init：协议 + 浮层面板一次挂好。
 import {
   AFTER_REPLY_DELAY_MS, CALL_TIMEOUT_MS, CONFIRM_ACK_TIMEOUT_MS, CONFIRM_TIMEOUT_MS, PROTOCOL,
-  isMessage, randomId,
+  eventData, isMessage, randomId,
   type ConfirmOutcome, type Executor, type ExecutorContext, type InvokeResult, type ListToolsResult, type Message, type PageInfo, type PageState,
 } from '../core/wire.ts';
 import { skillSet, summarize, type DomainDefinition, type SkillDefinition, type SkillSet, type SkillSummary, type WriteLimit } from '../core/skills.ts';
@@ -144,6 +144,10 @@ export function exposePage(options: ExposeOptions): ExposedPage {
     callId,
     signal,
     deadline,
+    notify: (tool, event, data) => {
+      const json = eventData(data);
+      send(source, origin, { mw: PROTOCOL, type: 'event', instance: info.instance, tool, event: String(event), ...(json === undefined ? {} : { data: json }) });
+    },
     confirm: (spec) => new Promise<ConfirmOutcome>((resolve) => {
       const confirmId = randomId();
       let ackTimer = 0, doneTimer = 0;

@@ -27,7 +27,7 @@ const refresh = (hub: PageHub) => Promise.all(hub.list().map((p) => Promise.race
   new Promise((resolve) => setTimeout(resolve, LIST_TIMEOUT_MS)),
 ])));
 
-const toolName = (page: string, tool: string) => `${page}__${tool}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+export const toolName = (page: string, tool: string) => `${page}__${tool}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
 
 /** 一个页面的技能超过这么多就收起一部分：工具太多，模型选错的概率和每轮的 token 都会涨。 */
 export const EXPAND_LIMIT = 12;

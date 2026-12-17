@@ -9,6 +9,7 @@ export type { Session, SessionSummary, SessionStore, PageRef } from '../agent/st
 export { Trimmer, budget, estimate, trimContext, type Stash } from '../agent/trim.ts';
 export { unwrapArgs, withUnwrap } from '../agent/args.ts';
 export { isStalled, promisesAction, recoverStalled } from '../agent/stall.ts';
+export { Waiter, hubWaits, waitTools, describeWait, WAIT_RULES, MAX_WAKES, type WaitSkill, type WaiterDeps, type WaitSpec, type SkillEvent } from '../agent/waits.ts';
 export { LengthGuard, LENGTH_NOTICE, LENGTH_STOP } from '../agent/limits.ts';
 export { summarizeContext, buildSummaryInput, summaryPrompt, type SummaryInput, type SummaryOptions, type SummaryStream } from '../agent/summary.ts';
 export { hiddenTag, isHidden, textOf, userText, titleOf, summaryTranscript, type SummarySource } from '../agent/context.ts';

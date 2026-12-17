@@ -4,8 +4,8 @@
 // - 共享市场：从用户配置的 GitHub / Raw URL 技能库按需拉取、审查源码并安装
 // - 设置：开关页面可拖动悬浮球、环境诊断、已授权站点管理
 import { PAGE_RULES, PageHub, defineAgent, type Driver, type PageConn } from '@kinka/mindwire/agent';
-import { ChatPanel } from '@kinka/mindwire/chat';
-import { AgentRuntime, models, store } from '@kinka/mindwire/runtime';
+import { ChatPanel, connectWaits } from '@kinka/mindwire/chat';
+import { AgentRuntime, WAIT_RULES, models, store, waitTools, type Waiter } from '@kinka/mindwire/runtime';
 import { AUDIT_SYSTEM_PROMPT, buildAuditPrompt, staticAuditSkill, type StaticAuditReport } from '../shared/audit.ts';
 import { exportBusinessSnippet, sanitizeSkillId } from '../shared/codegen.ts';
 import { matchesAny } from '../shared/match.ts';
@@ -15,7 +15,6 @@ import { actionPrompt, pageScenes, sendsDirectly, type LiveSkill } from '../shar
 import type { ExtStatus, RegistrySkillItem, StoredSkill } from '../shared/types.ts';
 import { tryAnalyze, validRecords } from '../shared/verify.ts';
 import { savedSettings, shareSettings } from './llm-settings.ts';
-import { WAIT_RULES, Waiter, describeWait, waitTools } from './waits.ts';
 import { countActions, loadedSkills, paintCardTools, toolGroups, type CardTools, type UseAction } from './tools-view.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -373,9 +372,9 @@ const runtime: AgentRuntime = new AgentRuntime({
   tools: () => attachedKey ? waitTools(waiter, () => live.skills) : [],
 });
 
-// ---------- 等待与唤醒（见 waits.ts） ----------
+// ---------- 等待与唤醒（核心包提供，这里只接上当前标签页） ----------
 
-const waiter: Waiter = new Waiter({
+const waiter: Waiter = connectWaits(runtime, () => chat, {
   skills: () => live.skills,
   async read(tool, action, params) {
     const { tabId, url } = currentStatus;
@@ -383,41 +382,6 @@ const waiter: Waiter = new Waiter({
     if (!resp?.ok) throw new Error(resp?.error || '页面技能调用失败');
     return (resp.result as { data?: unknown })?.data;
   },
-  busy: () => runtime.busy,
-  wake: ({ title, context }) => chat.send(title, context),
-  changed: paintWait,
-  notice: (text) => chat.notice(text, true),
-});
-
-let waitTick: ReturnType<typeof setInterval> | undefined;
-function paintWait() {
-  const slot = chat.slots.composeTop;
-  let bar = slot.querySelector<HTMLElement>('.ext-wait');
-  if (!waiter.active) { bar?.remove(); clearInterval(waitTick); waitTick = undefined; return; }
-  if (!bar) {
-    bar = document.createElement('div');
-    bar.className = 'ext-wait';
-    const text = document.createElement('div');
-    text.append(document.createElement('strong'), document.createElement('span'));
-    const button = (label: string, onClick: () => void) => {
-      const b = document.createElement('button');
-      b.type = 'button'; b.className = 'ext-btn ext-btn-small'; b.textContent = label;
-      b.addEventListener('click', onClick);
-      return b;
-    };
-    bar.append(text, button('立即继续', () => waiter.wakeNow()), button('取消', () => waiter.cancel()));
-    slot.append(bar);
-  }
-  const { title, detail } = describeWait(waiter.active);
-  bar.querySelector('strong')!.textContent = `正在等待：${title}`;
-  bar.querySelector('span')!.textContent = detail;
-  waitTick ??= setInterval(paintWait, 1_000);
-}
-
-runtime.on((ev) => {
-  if (ev.type === 'run_start') waiter.runStart(JSON.stringify(ev.message ?? '').includes('<wake-context>') ? 'wake' : 'user');
-  if (ev.type === 'run_end') waiter.runEnd((runtime.messages.at(-1) as { stopReason?: string } | undefined)?.stopReason === 'aborted');
-  if (ev.type === 'session' && ev.reason !== 'compact') waiter.cancel(); // 换了会话，原来的等待不再有意义
 });
 
 // 一旦在当前站点发起对话，就锁定本会话所属站点；新建会话时自动解锁
