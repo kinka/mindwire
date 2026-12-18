@@ -1,6 +1,7 @@
 // agent 侧：管理同一浏览器里能直接通信的业务页（嵌入的 iframe、自己打开的弹窗、嵌着自己的父页）。
 // 对上层暴露的仍是 PageWire 的 listTools / invoke 形状，只是多了一层 page 寻址。
 import { t } from '../core/i18n.ts';
+import { originAllowed } from '../core/origins.ts';
 import {
   CALL_TIMEOUT_MS, PROTOCOL, isMessage, randomId,
   type AgentState, type ConfirmSpec, type InvokeResult, type ListToolsResult, type Message, type PageInfo,
@@ -38,7 +39,7 @@ type Pending = { resolve(value: unknown): void; reject(error: Error): void; targ
 type Known = { window: Window; origin: string; channel: Channel; frame?: HTMLIFrameElement };
 
 export type HubOptions = {
-  /** 允许连接的业务页 origin；'*' 只用于本地演示 */
+  /** 允许连接的业务页 origin，可用通配（https://*.example.com:*，见 core/origins.ts）；'*' 只用于本地演示 */
   allowOrigins: string[] | '*';
   /** 写操作审批 UI。返回 true 才执行。 */
   confirm(spec: ConfirmSpec, page: PageConn): Promise<boolean>;
@@ -132,7 +133,7 @@ export class PageHub extends EventTarget {
   // ---------------------------------------------------------------------------
 
   private check(origin: string) {
-    if (this.options.allowOrigins !== '*' && !this.options.allowOrigins.includes(origin)) throw new Error(t(`${origin} 不在允许连接的业务页名单里`, `${origin} is not on the list of allowed business pages`));
+    if (!originAllowed(origin, this.options.allowOrigins)) throw new Error(t(`${origin} 不在允许连接的业务页名单里`, `${origin} is not on the list of allowed business pages`));
   }
 
   private require(key: string): PageConn {
@@ -157,7 +158,7 @@ export class PageHub extends EventTarget {
     const known = this.known.find((k) => k.window === event.source);
     if (!known) return;
     if (known.origin !== '*' && known.origin !== event.origin) return;
-    if (this.options.allowOrigins !== '*' && !this.options.allowOrigins.includes(event.origin)) return;
+    if (!originAllowed(event.origin, this.options.allowOrigins)) return;
     const source = event.source as Window;
     switch (data.type) {
       case 'ready': {

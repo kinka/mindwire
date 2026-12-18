@@ -353,6 +353,8 @@ mindwire-serve --dist ./dist/www --mount /demo/=./dist/demo --mount /guide/=./di
 - `--llm-login-url`（`loginUrl`）：那个站点的登录页。用户用登录态请求推荐接口被拒（401/403）时，对话里给「去登录」按钮（新标签页打开），登录后回来点「重试」。
 - 接口地址误填成完整请求路径（`…/v1/messages`、`…/v1/responses`、`…/v1/chat/completions`）时会自动去掉；网关没有 `/v1/models` 时「获取列表」会失败，手填模型名即可。
 
+- `--allow-origin`：除本站外允许连接智能体的业务页，逗号分隔或多次给出。业务多时用通配，写法同 CSP：`https://*.example.com`（任意子域，不含 example.com 本身）、`https://*.example.com:*`（再加任意端口）、`http://localhost:*`。必须写协议，http 和 https 分开写。同一份规则既校验页面消息的来源，也写进 CSP 的 `frame-ancestors` / `frame-src`。
+
 安全响应头（只加在 HTML 上）：
 
 - `--csp enforce|report-only|off`：默认 `enforce`。`script-src 'self'`（不许内联和外站脚本）；`frame-ancestors` / `frame-src` 只放行本站和 `--allow-origin`（别的站点嵌不了智能体，智能体也只嵌允许的业务页）；`img-src 'self' data: blob:`（模型诱导渲染外站图片带出数据的路子走不通）；`object-src 'none'`、`base-uri 'none'`。想先观察再强制，用 `report-only`，违规只在浏览器控制台报。

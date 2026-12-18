@@ -3,3 +3,4 @@ export * from './wire.ts';
 export * from './skills.ts';
 export * from './theme.ts';
 export * from './i18n.ts';
+export * from './origins.ts';

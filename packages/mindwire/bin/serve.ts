@@ -14,6 +14,7 @@
 // 反向代理用「去掉 <base> 前缀」的方式转进来（nginx: proxy_pass http://host:port/;）。
 import { parseArgs } from 'node:util';
 import { extname, join, normalize, resolve } from 'node:path';
+import { checkOriginRule } from '../src/core/origins.ts';
 
 const { values } = parseArgs({
   options: {
@@ -22,7 +23,7 @@ const { values } = parseArgs({
     'public-origin': { type: 'string' },
     base: { type: 'string', default: '' },
     dist: { type: 'string', default: new URL('../dist', import.meta.url).pathname },
-    // 除自己以外，还允许哪些业务页 origin 连接智能体（逗号分隔或多次给出）
+    // 除自己以外，还允许哪些业务页 origin 连接智能体（逗号分隔或多次给出）；可用通配：https://*.example.com、https://*.example.com:*
     'allow-origin': { type: 'string', multiple: true, default: [] },
     agents: { type: 'string', default: '' },
     'default-agent': { type: 'string', default: '' },
@@ -59,6 +60,7 @@ for (const f of ['console.html', 'console.js', 'page-sdk.js']) {
 
 const agents = list([values.agents!]);
 const allowOrigins = [...new Set([origin, ...list(values['allow-origin']!)])];
+for (const rule of allowOrigins.slice(1)) { const bad = checkOriginRule(rule); if (bad) { console.error(bad); process.exit(1); } }
 const config = {
   allowOrigins,
   ...(agents.length ? { agents } : {}),
@@ -141,5 +143,6 @@ Bun.serve({
   },
 });
 console.log(`mindwire  ${origin}${base}/  →  ${values.host}:${port}${mounts.map((m) => `\n  ${m.path} → ${m.dir}`).join('')}`);
+if (allowOrigins.length > 1) console.log(`  允许的业务页 ${allowOrigins.slice(1).join(' ')}`);
 console.log(`  锁定 ${locks.join(', ') || '无'}，浏览器安全探测 ${values['security-probe']}${mcpServers.length ? `，MCP ${mcpServers.map((m) => m.name).join(', ')}` : ''}`);
 console.log(`  CSP ${values.csp}${values.csp === 'off' ? '' : `，连接${connect.length ? `只许 ${connectSrc.slice(1).join(' ') || '本站'}` : '不限（--allow-connect 可收紧）'}`}`);
