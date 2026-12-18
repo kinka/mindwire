@@ -3,6 +3,7 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import { userText as visibleText } from './context.ts';
 import { t } from '../core/i18n.ts';
+import { randomUUID } from '../core/wire.ts';
 
 export type PageRef = { bizId: string; url: string; title: string };
 /** agent 是智能体 profile id；旧会话没有这个字段，算 default。 */
@@ -76,7 +77,7 @@ export async function list(agent?: string): Promise<SessionSummary[]> {
   return keep.filter((s) => !agent || agentOf(s) === agent).map(({ messages, ...rest }) => ({ ...rest, count: messages.length }));
 }
 
-export function newSession(agent = 'default', id: string = crypto.randomUUID()): Session {
+export function newSession(agent = 'default', id: string = randomUUID()): Session {
   const now = Date.now();
   return { id, agent, title: t('新对话', 'New conversation'), createdAt: now, updatedAt: now, pages: [], messages: [] };
 }

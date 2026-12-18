@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { INTERRUPTED, repair } from '../src/agent/store.ts';
+import { INTERRUPTED, newSession, repair } from '../src/agent/store.ts';
 
 const user = { role: 'user', content: '跳到统计页并告诉我数据', timestamp: 1 } as any;
 const call = (id: string, name = 'tickets__view') => ({ type: 'toolCall', id, name, arguments: {} });
@@ -34,4 +34,16 @@ test('不修改传入的数组', () => {
   const input = [user, assistant(call('a'))];
   repair(input);
   expect(input).toHaveLength(2);
+});
+
+test('newSession works without crypto.randomUUID (insecure context, e.g. embedded in an http page)', () => {
+  const original = crypto.randomUUID;
+  Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true });
+  try {
+    const a = newSession(), b = newSession();
+    expect(a.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(a.id).not.toBe(b.id);
+  } finally {
+    Object.defineProperty(crypto, 'randomUUID', { value: original, configurable: true });
+  }
 });
