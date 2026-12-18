@@ -18,6 +18,18 @@
         "news",
         "reading"
       ]
+    },
+    {
+      "id": "amac-learning-assistant",
+      "name": "基金培训学习与测验助手",
+      "description": "测验状态图：start.html 开始 → main.html 答题/翻题/交卷 → end.html 结束 → start-r.html 成绩/重答；start-r → 查看解析 → main 回顾（selected/chosen 仅历史标记，不可编辑）→ restart_quiz 返回成绩页重答。基金从业人员远程培训：读取 iframe 播放器内单元测验的题目、选项与作答状态，支持选择选项、上下翻题、查看解析、交卷与重新答题（交卷前会逐题核对是否所有题目都已作答，未答完不提交、先补答，确实要强制交卷传 force=1）、从解析汇总正确答案，并可按学习状态连续播放视频（播完自动跳到下一节或下一个单元测验），支持对播放器内视频自动静音/取消静音；连续播放改为页面内常驻自动连播器（auto_play 调用一次后由 video 的 ended/timeupdate 事件驱动自动跳下一节，不再靠定时轮询反复调用，省 token；并且 auto_play 支持 waitSeconds 参数，一次调用就能在页面内等到跳转/停止再返回，智能体无需反复轮询 auto_play_status）；页面失去焦点/切到后台时尝试恢复播放：全程事件驱动（video 的 ended/timeupdate/pause 事件、章节列表 DOM 变化、iframe load、visibilitychange/focus/pageshow），已移除 setInterval 与 Worker 心跳等定时轮询；失焦/切后台已做专门处理：监听 video 的 pause 与 window 的 blur/focus/pageshow、document/iframe 的 visibilitychange，被浏览器或站点中断的播放会立即并多次重试恢复，浏览器冻结标签页时可能需要切回页面。",
+      "matches": [
+        "https://peixun.amac.org.cn/*"
+      ],
+      "version": "1.0.1",
+      "entry": "amac-learning-assistant/skill.js",
+      "world": "USER_SCRIPT",
+      "author": "kinka"
     }
   ]
 }
